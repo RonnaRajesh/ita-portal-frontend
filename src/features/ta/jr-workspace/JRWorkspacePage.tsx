@@ -1,12 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import {
   Sparkles, Send, FileText, Edit3, RotateCcw, CheckCircle2, Clock,
-  ChevronRight, Eye, Plus, Bot, User, X, ChevronDown, Copy, Download,
-  Layers, Building2, MapPin, Briefcase, Tag
+  Bot, User, Layers, Building2, MapPin, Briefcase, Loader2, AlertCircle,
 } from 'lucide-react';
+import { api } from '../../../lib/api';
 
-// ── Types ──────────────────────────────────────────────────
+// ── Types (matching backend job_requisitions schema) ────────────────
 
 interface Message {
   id: number;
@@ -15,27 +15,63 @@ interface Message {
   timestamp: string;
 }
 
-interface JR {
-  id: number;
-  title: string;
-  client: string;
-  status: 'draft' | 'review' | 'approved' | 'published';
-  date: string;
-  matches: number;
-  version: number;
+interface SkillEntry {
+  name: string;
+  yearsOfExperience?: number;
+  proficiency?: string;
 }
 
-// ── Mock Data ──────────────────────────────────────────────
+interface JR {
+  jr_id: number;
+  jr_title: string;
+  client_id: number;
+  client_name?: string;
+  created_by_name?: string;
+  department?: string | null;
+  location?: string | null;
+  work_mode?: 'remote' | 'onsite' | 'hybrid' | null;
+  employment_type?: 'full_time' | 'part_time' | 'contract' | 'internship' | null;
+  experience_level?: 'junior' | 'mid' | 'senior' | 'lead' | null;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_currency?: string | null;
+  salary_period?: string | null;
+  priority?: 'low' | 'medium' | 'high' | 'urgent' | null;
+  openings?: number | null;
+  filled_count?: number | null;
+  description?: string | null;
+  requirements?: string[] | null;
+  required_skills?: SkillEntry[] | null;
+  preferred_skills?: SkillEntry[] | null;
+  benefits?: string[] | null;
+  skills?: string | null;
+  experience?: string | null;
+  status: 'draft' | 'pending_approval' | 'open' | 'on_hold' | 'closed' | 'filled';
+  target_date?: string | null;
+  published_at?: string | null;
+  created_at?: string;
+}
 
-const existingJRs: JR[] = [
-  { id: 1, title: 'Senior Frontend Engineer', client: 'TechVista Solutions', status: 'approved', date: '2024-03-15', matches: 8, version: 3 },
-  { id: 2, title: 'Backend Lead - Node.js', client: 'Nexus Dynamics', status: 'review', date: '2024-03-14', matches: 5, version: 2 },
-  { id: 3, title: 'DevOps Engineer', client: 'CloudPeak Systems', status: 'draft', date: '2024-03-13', matches: 0, version: 1 },
-  { id: 4, title: 'Data Scientist', client: 'Meridian Analytics', status: 'published', date: '2024-03-10', matches: 12, version: 2 },
-  { id: 5, title: 'Product Manager', client: 'Apex Innovations', status: 'approved', date: '2024-03-08', matches: 6, version: 1 },
-];
+interface Client {
+  client_id: number;
+  client_name: string;
+}
 
-const mockClients = ['TechVista Solutions', 'Nexus Dynamics', 'CloudPeak Systems', 'Meridian Analytics', 'Apex Innovations'];
+interface JRListResponse {
+  success: boolean;
+  data: JR[];
+  pagination?: { total: number; page: number; limit: number; pages: number };
+}
+
+interface JRSingleResponse {
+  success: boolean;
+  data: JR;
+}
+
+interface ClientListResponse {
+  success: boolean;
+  data: Client[];
+}
 
 const suggestedPrompts = [
   'Make it more senior-level',
@@ -45,53 +81,37 @@ const suggestedPrompts = [
   'Reduce experience requirement',
 ];
 
-const generatedJR = {
-  title: 'Senior Frontend Engineer',
-  client: 'TechVista Solutions',
-  department: 'Engineering',
-  location: 'San Francisco, CA (Hybrid)',
-  type: 'Full-time',
-  experience: '5-8 years',
-  description: `We are seeking a highly skilled Senior Frontend Engineer to join TechVista Solutions' growing engineering team. The ideal candidate will lead the development of our next-generation web applications, working closely with design and product teams to deliver exceptional user experiences.
+const initialMessages: Message[] = [
+  { id: 1, role: 'ai', content: 'Hello! I\'m the JR Drafter Agent. I can help you create professional job requisitions from a brief description. Fill out the form on the left and I\'ll draft a complete JR for you.', timestamp: '10:30 AM' },
+];
 
-You will be responsible for architecting scalable frontend solutions, mentoring junior developers, and driving technical decisions that impact millions of users. This role offers the opportunity to work with cutting-edge technologies in a fast-paced, innovation-driven environment.`,
-  responsibilities: [
-    'Lead the architecture and development of complex web applications using React, TypeScript, and modern frontend frameworks',
-    'Mentor and guide a team of 3-4 junior and mid-level developers through code reviews and pair programming',
-    'Collaborate with UX designers to translate wireframes and prototypes into high-quality, responsive interfaces',
-    'Drive performance optimization initiatives, achieving and maintaining Core Web Vitals standards',
-    'Establish and enforce coding standards, best practices, and development workflows',
-    'Participate in sprint planning, technical discussions, and architectural decision-making',
-    'Implement comprehensive testing strategies including unit, integration, and end-to-end testing',
-    'Evaluate and integrate new tools, libraries, and technologies to improve development efficiency',
-  ],
-  requiredSkills: ['React', 'TypeScript', 'Next.js', 'CSS/Tailwind', 'REST APIs', 'GraphQL', 'Git', 'Testing (Jest/Cypress)'],
-  experience_req: 'Minimum 5 years of professional frontend development experience with at least 2 years in a senior or lead capacity. Strong portfolio demonstrating complex web application development.',
-  preferredQualifications: [
-    'Experience with micro-frontend architectures',
-    'Familiarity with CI/CD pipelines and DevOps practices',
-    'Contributions to open-source projects',
-    'Experience with design systems and component libraries',
-    'Background in performance monitoring and optimization tools',
-  ],
+const employmentTypeLabels: Record<string, string> = {
+  full_time: 'Full-time',
+  part_time: 'Part-time',
+  contract: 'Contract',
+  internship: 'Internship',
 };
 
-const initialMessages: Message[] = [
-  { id: 1, role: 'ai', content: 'Hello! I\'m the JR Drafter Agent. I can help you create professional job requisitions from a brief description. You can fill out the form on the left, or just tell me what role you\'re looking for and I\'ll draft a complete JR for you.', timestamp: '10:30 AM' },
-];
+const workModeLabels: Record<string, string> = {
+  remote: 'Remote',
+  onsite: 'Onsite',
+  hybrid: 'Hybrid',
+};
 
 // ── Status Badge Component ─────────────────────────────────
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
     draft: 'bg-zinc-500/10 text-zinc-400',
-    review: 'bg-amber-500/10 text-amber-400',
-    approved: 'bg-emerald-500/10 text-emerald-400',
-    published: 'bg-indigo-500/10 text-indigo-400',
+    pending_approval: 'bg-amber-500/10 text-amber-400',
+    open: 'bg-emerald-500/10 text-emerald-400',
+    on_hold: 'bg-orange-500/10 text-orange-400',
+    closed: 'bg-red-500/10 text-red-400',
+    filled: 'bg-indigo-500/10 text-indigo-400',
   };
   return (
     <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium capitalize ${styles[status] || styles.draft}`}>
-      {status}
+      {status?.replace('_', ' ')}
     </span>
   );
 }
@@ -103,23 +123,73 @@ export default function JRWorkspacePage() {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [selectedJR, setSelectedJR] = useState<JR | null>(existingJRs[0]);
-  const [showPreview, setShowPreview] = useState(true);
+
+  const [jrs, setJrs] = useState<JR[]>([]);
+  const [jrsLoading, setJrsLoading] = useState(false);
+  const [jrsError, setJrsError] = useState<string | null>(null);
+
+  const [clients, setClients] = useState<Client[]>([]);
+  const [clientsLoading, setClientsLoading] = useState(false);
+
+  const [selectedJR, setSelectedJR] = useState<JR | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [currentVersion, setCurrentVersion] = useState(3);
+
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+
+  const [isApproving, setIsApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Brief form state
+  // Brief form state — mapped to real backend field names
   const [brief, setBrief] = useState({
-    client: 'TechVista Solutions',
-    title: 'Senior Frontend Engineer',
-    department: 'Engineering',
-    experience: '5-8 years',
-    skills: 'React, TypeScript, Next.js',
-    location: 'San Francisco, CA',
-    type: 'Full-time',
-    description: 'Looking for a senior frontend engineer to lead our web development team.',
+    client_id: '',
+    jr_title: '',
+    department: '',
+    location: '',
+    work_mode: 'hybrid' as 'remote' | 'onsite' | 'hybrid',
+    employment_type: 'full_time' as 'full_time' | 'part_time' | 'contract' | 'internship',
+    experience_level: 'mid' as 'junior' | 'mid' | 'senior' | 'lead',
+    experience: '',
+    skills: '',
+    description: '',
   });
+
+  const fetchJRs = useCallback(async () => {
+    setJrsLoading(true);
+    setJrsError(null);
+    try {
+      const res = await api.get<JRListResponse>('/job-requisitions');
+      setJrs(res.data || []);
+    } catch (err) {
+      setJrsError(err instanceof Error ? err.message : 'Failed to load job requisitions');
+    } finally {
+      setJrsLoading(false);
+    }
+  }, []);
+
+  const fetchClients = useCallback(async () => {
+    setClientsLoading(true);
+    try {
+      const res = await api.get<ClientListResponse>('/clients');
+      setClients(res.data || []);
+      if (res.data?.length && !brief.client_id) {
+        setBrief((b) => ({ ...b, client_id: String(res.data[0].client_id) }));
+      }
+    } catch {
+      // non-fatal — client dropdown will just be empty
+    } finally {
+      setClientsLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    fetchJRs();
+    fetchClients();
+  }, [fetchJRs, fetchClients]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -132,36 +202,122 @@ export default function JRWorkspacePage() {
     setInputValue('');
     setIsTyping(true);
 
+    // NOTE: chat-driven refinement is still mocked — not yet wired to PUT /job-requisitions/:id
     setTimeout(() => {
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
-        content: `Great suggestion! I've updated the JR to incorporate your feedback. The ${inputValue.toLowerCase().includes('remote') ? 'remote work policy' : inputValue.toLowerCase().includes('senior') ? 'seniority requirements' : 'job description'} has been refined in version ${currentVersion + 1}. Please review the updated preview on the right.`,
+        content: `Noted — "${inputValue}". Chat-based refinement isn't wired to the backend yet; use the form and Regenerate for now to persist changes.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, aiMsg]);
       setIsTyping(false);
-      setCurrentVersion((v) => v + 1);
-    }, 1500);
+    }, 1200);
   };
 
-  const handleGenerate = () => {
-    const userMsg: Message = { id: Date.now(), role: 'user', content: `Generate a JR for "${brief.title}" at ${brief.client}. ${brief.description}`, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+  const handleGenerate = async () => {
+    if (!brief.jr_title.trim() || !brief.client_id) {
+      setGenerateError('Title and client are required.');
+      return;
+    }
+    setGenerateError(null);
+    setIsGenerating(true);
+
+    const userMsg: Message = {
+      id: Date.now(),
+      role: 'user',
+      content: `Generate a JR for "${brief.jr_title}" at ${clients.find((c) => String(c.client_id) === brief.client_id)?.client_name || 'selected client'}. ${brief.description}`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
     setMessages((prev) => [...prev, userMsg]);
     setIsTyping(true);
-    setShowPreview(true);
 
-    setTimeout(() => {
+    try {
+      const payload = {
+        jr_title: brief.jr_title,
+        client_id: Number(brief.client_id),
+        department: brief.department || undefined,
+        location: brief.location || undefined,
+        work_mode: brief.work_mode,
+        employment_type: brief.employment_type,
+        experience_level: brief.experience_level,
+        experience: brief.experience || undefined,
+        skills: brief.skills || undefined,
+        description: brief.description || undefined,
+        status: 'draft' as const,
+      };
+
+      const res = await api.post<JRSingleResponse>('/job-requisitions', payload);
+      const created = res.data;
+
+      setJrs((prev) => [created, ...prev]);
+      setSelectedJR(created);
+      setShowPreview(true);
+
       const aiMsg: Message = {
         id: Date.now() + 1,
         role: 'ai',
-        content: `I've generated a comprehensive JR for the "${brief.title}" position at ${brief.client}. The draft includes role description, responsibilities, required skills, and preferred qualifications. Please review it in the preview panel and let me know if you'd like any refinements!`,
+        content: `I've created the "${created.jr_title}" job requisition${created.client_name ? ` for ${created.client_name}` : ''}. You can review it in the preview panel and approve or refine it further.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, aiMsg]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate job requisition';
+      setGenerateError(message);
+      const aiMsg: Message = {
+        id: Date.now() + 1,
+        role: 'ai',
+        content: `Something went wrong creating the JR: ${message}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, aiMsg]);
+    } finally {
       setIsTyping(false);
-    }, 2000);
+      setIsGenerating(false);
+    }
   };
+
+  const handleSelectJR = (jr: JR) => {
+    setSelectedJR(jr);
+    setShowPreview(true);
+    setApproveError(null);
+  };
+
+  const handleApprove = async () => {
+    if (!selectedJR) return;
+    setIsApproving(true);
+    setApproveError(null);
+    try {
+      const res = await api.put<JRSingleResponse>(`/job-requisitions/${selectedJR.jr_id}`, {
+        status: 'pending_approval',
+      });
+      const updated = res.data;
+      setSelectedJR(updated);
+      setJrs((prev) => prev.map((jr) => (jr.jr_id === updated.jr_id ? updated : jr)));
+
+      const aiMsg: Message = {
+        id: Date.now(),
+        role: 'ai',
+        content: `"${updated.jr_title}" has been moved to pending approval.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, aiMsg]);
+    } catch (err) {
+      setApproveError(err instanceof Error ? err.message : 'Failed to update status');
+    } finally {
+      setIsApproving(false);
+    }
+  };
+
+  const skillTags = selectedJR?.skills
+    ? selectedJR.skills.split(',').map((s) => s.trim()).filter(Boolean)
+    : (selectedJR?.required_skills || []).map((s) => s.name);
+
+  const responsibilities = selectedJR?.requirements || [];
+  const preferredQualifications = (selectedJR?.preferred_skills || []).map((s) => s.name)
+    .concat(selectedJR?.benefits || []);
+
+  const canApprove = selectedJR?.status === 'draft';
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-4 h-[calc(100vh-7rem)]">
@@ -200,25 +356,64 @@ export default function JRWorkspacePage() {
         {activeTab === 'new' ? (
           <>
             {/* Brief Form */}
-            <div className="p-4 space-y-3 border-b border-white/[0.06] overflow-y-auto max-h-[260px]">
+            <div className="p-4 space-y-3 border-b border-white/[0.06] overflow-y-auto max-h-[340px]">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Client</label>
-                  <select value={brief.client} onChange={(e) => setBrief({ ...brief, client: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none">
-                    {mockClients.map((c) => <option key={c} value={c}>{c}</option>)}
+                  <select
+                    value={brief.client_id}
+                    onChange={(e) => setBrief({ ...brief, client_id: e.target.value })}
+                    disabled={clientsLoading}
+                    className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+                  >
+                    {clientsLoading && <option>Loading...</option>}
+                    {!clientsLoading && clients.length === 0 && <option value="">No clients found</option>}
+                    {clients.map((c) => (
+                      <option key={c.client_id} value={c.client_id}>{c.client_name}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Role Title</label>
-                  <input value={brief.title} onChange={(e) => setBrief({ ...brief, title: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none" />
+                  <input value={brief.jr_title} onChange={(e) => setBrief({ ...brief, jr_title: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none" />
                 </div>
                 <div>
-                  <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Experience</label>
-                  <input value={brief.experience} onChange={(e) => setBrief({ ...brief, experience: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none" />
+                  <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Department</label>
+                  <input value={brief.department} onChange={(e) => setBrief({ ...brief, department: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none" />
                 </div>
                 <div>
                   <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Location</label>
                   <input value={brief.location} onChange={(e) => setBrief({ ...brief, location: e.target.value })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none" />
+                </div>
+                <div>
+                  <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Work Mode</label>
+                  <select value={brief.work_mode} onChange={(e) => setBrief({ ...brief, work_mode: e.target.value as typeof brief.work_mode })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none">
+                    <option value="hybrid">Hybrid</option>
+                    <option value="remote">Remote</option>
+                    <option value="onsite">Onsite</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Employment Type</label>
+                  <select value={brief.employment_type} onChange={(e) => setBrief({ ...brief, employment_type: e.target.value as typeof brief.employment_type })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none">
+                    <option value="full_time">Full-time</option>
+                    <option value="part_time">Part-time</option>
+                    <option value="contract">Contract</option>
+                    <option value="internship">Internship</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Experience Level</label>
+                  <select value={brief.experience_level} onChange={(e) => setBrief({ ...brief, experience_level: e.target.value as typeof brief.experience_level })} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none">
+                    <option value="junior">Junior</option>
+                    <option value="mid">Mid</option>
+                    <option value="senior">Senior</option>
+                    <option value="lead">Lead</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Experience (free text)</label>
+                  <input value={brief.experience} onChange={(e) => setBrief({ ...brief, experience: e.target.value })} placeholder="e.g. 5-8 years" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none" />
                 </div>
               </div>
               <div>
@@ -229,8 +424,18 @@ export default function JRWorkspacePage() {
                 <label className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1 block">Brief Description</label>
                 <textarea value={brief.description} onChange={(e) => setBrief({ ...brief, description: e.target.value })} rows={2} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none resize-none" />
               </div>
-              <button onClick={handleGenerate} className="w-full py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-semibold hover:from-indigo-500 hover:to-purple-500 transition-all flex items-center justify-center gap-2">
-                <Sparkles className="w-3.5 h-3.5" /> Generate JR
+              {generateError && (
+                <div className="flex items-center gap-1.5 text-[10px] text-red-400">
+                  <AlertCircle className="w-3 h-3" /> {generateError}
+                </div>
+              )}
+              <button
+                onClick={handleGenerate}
+                disabled={isGenerating}
+                className="w-full py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-semibold hover:from-indigo-500 hover:to-purple-500 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {isGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {isGenerating ? 'Generating...' : 'Generate JR'}
               </button>
             </div>
 
@@ -301,23 +506,50 @@ export default function JRWorkspacePage() {
         ) : (
           /* My JRs List */
           <div className="flex-1 overflow-y-auto p-4 space-y-2">
-            {existingJRs.map((jr) => (
+            {jrsLoading && (
+              <div className="flex items-center justify-center py-10 text-zinc-500 text-xs gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading job requisitions...
+              </div>
+            )}
+            {!jrsLoading && jrsError && (
+              <div className="flex flex-col items-center justify-center py-10 gap-2 text-center px-4">
+                <AlertCircle className="w-5 h-5 text-red-400" />
+                <p className="text-xs text-red-400">{jrsError}</p>
+                <button onClick={fetchJRs} className="text-[10px] px-3 py-1 rounded-full border border-white/10 text-zinc-400 hover:bg-white/5">Retry</button>
+              </div>
+            )}
+            {!jrsLoading && !jrsError && jrs.length === 0 && (
+              <div className="flex flex-col items-center justify-center py-10 text-center px-4">
+                <FileText className="w-6 h-6 text-zinc-600 mb-2" />
+                <p className="text-xs text-zinc-500">No job requisitions yet. Create one in the "New JR" tab.</p>
+              </div>
+            )}
+            {!jrsLoading && !jrsError && jrs.map((jr) => (
               <div
-                key={jr.id}
-                onClick={() => { setSelectedJR(jr); setShowPreview(true); }}
-                className={`p-3 rounded-lg border cursor-pointer transition-all ${selectedJR?.id === jr.id ? 'border-indigo-500/30 bg-indigo-500/5' : 'border-white/[0.04] bg-white/[0.02] hover:bg-white/[0.04]'}`}
+                key={jr.jr_id}
+                onClick={() => handleSelectJR(jr)}
+                className={`p-3 rounded-lg border cursor-pointer transition-all ${selectedJR?.jr_id === jr.jr_id ? 'border-indigo-500/30 bg-indigo-500/5' : 'border-white/[0.04] bg-white/[0.02] hover:bg-white/[0.04]'}`}
               >
                 <div className="flex items-start justify-between">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-zinc-200 truncate">{jr.title}</p>
-                    <p className="text-xs text-zinc-500 mt-0.5">{jr.client}</p>
+                    <p className="text-sm font-medium text-zinc-200 truncate">{jr.jr_title}</p>
+                    <p className="text-xs text-zinc-500 mt-0.5">{jr.client_name || `Client #${jr.client_id}`}</p>
                   </div>
                   <StatusBadge status={jr.status} />
                 </div>
                 <div className="flex items-center gap-3 mt-2">
-                  <span className="text-[10px] text-zinc-600 flex items-center gap-1"><Clock className="w-3 h-3" />{jr.date}</span>
-                  <span className="text-[10px] text-zinc-600 flex items-center gap-1"><Layers className="w-3 h-3" />v{jr.version}</span>
-                  <span className="text-[10px] text-zinc-600 flex items-center gap-1"><User className="w-3 h-3" />{jr.matches} matches</span>
+                  <span className="text-[10px] text-zinc-600 flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {jr.created_at ? new Date(jr.created_at).toLocaleDateString() : '—'}
+                  </span>
+                  {jr.priority && (
+                    <span className="text-[10px] text-zinc-600 flex items-center gap-1 capitalize">
+                      <Layers className="w-3 h-3" />{jr.priority}
+                    </span>
+                  )}
+                  <span className="text-[10px] text-zinc-600 flex items-center gap-1">
+                    <User className="w-3 h-3" />{jr.filled_count ?? 0}/{jr.openings ?? 1} filled
+                  </span>
                 </div>
               </div>
             ))}
@@ -327,27 +559,32 @@ export default function JRWorkspacePage() {
 
       {/* ── Right Panel: JR Preview ──────────────── */}
       <div className="flex-1 rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl overflow-hidden flex flex-col">
-        {showPreview ? (
+        {showPreview && selectedJR ? (
           <>
             {/* Toolbar */}
             <div className="flex items-center justify-between px-5 py-3 border-b border-white/[0.06]">
               <div className="flex items-center gap-3">
                 <FileText className="w-4 h-4 text-indigo-400" />
-                <span className="text-sm font-semibold text-zinc-200">{generatedJR.title}</span>
-                <StatusBadge status={selectedJR?.status || 'draft'} />
-                <div className="flex items-center gap-1 text-[10px] text-zinc-500">
-                  <Layers className="w-3 h-3" /> v{currentVersion}
-                </div>
+                <span className="text-sm font-semibold text-zinc-200">{selectedJR.jr_title}</span>
+                <StatusBadge status={selectedJR.status} />
               </div>
               <div className="flex items-center gap-2">
+                {approveError && (
+                  <span className="text-[10px] text-red-400 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{approveError}</span>
+                )}
                 <button onClick={() => setIsEditing(!isEditing)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${isEditing ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : 'bg-white/5 text-zinc-400 border border-white/10 hover:bg-white/10'}`}>
                   <Edit3 className="w-3.5 h-3.5" /> {isEditing ? 'Editing' : 'Edit'}
                 </button>
                 <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-400 hover:bg-white/10 transition-all">
                   <RotateCcw className="w-3.5 h-3.5" /> Regenerate
                 </button>
-                <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-green-600 text-white text-xs font-semibold hover:from-emerald-500 hover:to-green-500 transition-all">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Approve
+                <button
+                  onClick={handleApprove}
+                  disabled={!canApprove || isApproving}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-green-600 text-white text-xs font-semibold hover:from-emerald-500 hover:to-green-500 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {isApproving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  {canApprove ? 'Approve' : 'Approved'}
                 </button>
               </div>
             </div>
@@ -357,84 +594,93 @@ export default function JRWorkspacePage() {
               <div className="space-y-8">
                 {/* Header */}
                 <div>
-                  <h1 className="text-3xl font-bold text-zinc-100 mb-2">{generatedJR.title}</h1>
+                  <h1 className="text-3xl font-bold text-zinc-100 mb-2">{selectedJR.jr_title}</h1>
                   <div className="flex flex-wrap items-center gap-4 text-sm text-zinc-400">
-                    <span className="flex items-center gap-1.5"><Building2 className="w-4 h-4" /> {generatedJR.client}</span>
-                    <span className="flex items-center gap-1.5"><Briefcase className="w-4 h-4" /> {generatedJR.department}</span>
-                    <span className="flex items-center gap-1.5"><MapPin className="w-4 h-4" /> {generatedJR.location}</span>
-                    <span className="flex items-center gap-1.5"><Clock className="w-4 h-4" /> {generatedJR.type}</span>
+                    {selectedJR.client_name && <span className="flex items-center gap-1.5"><Building2 className="w-4 h-4" /> {selectedJR.client_name}</span>}
+                    {selectedJR.department && <span className="flex items-center gap-1.5"><Briefcase className="w-4 h-4" /> {selectedJR.department}</span>}
+                    {selectedJR.location && <span className="flex items-center gap-1.5"><MapPin className="w-4 h-4" /> {selectedJR.location}{selectedJR.work_mode ? ` (${workModeLabels[selectedJR.work_mode]})` : ''}</span>}
+                    {selectedJR.employment_type && <span className="flex items-center gap-1.5"><Clock className="w-4 h-4" /> {employmentTypeLabels[selectedJR.employment_type]}</span>}
                   </div>
                 </div>
 
                 <hr className="border-white/[0.06]" />
 
                 {/* Description */}
-                <div>
-                  <h2 className="text-lg font-semibold text-zinc-200 mb-3">Role Description</h2>
-                  <div className={`text-sm text-zinc-400 leading-relaxed whitespace-pre-line ${isEditing ? 'bg-white/[0.03] border border-white/10 rounded-lg p-4' : ''}`} contentEditable={isEditing} suppressContentEditableWarning>
-                    {generatedJR.description}
+                {selectedJR.description && (
+                  <div>
+                    <h2 className="text-lg font-semibold text-zinc-200 mb-3">Role Description</h2>
+                    <div className={`text-sm text-zinc-400 leading-relaxed whitespace-pre-line ${isEditing ? 'bg-white/[0.03] border border-white/10 rounded-lg p-4' : ''}`} contentEditable={isEditing} suppressContentEditableWarning>
+                      {selectedJR.description}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Responsibilities */}
-                <div>
-                  <h2 className="text-lg font-semibold text-zinc-200 mb-3">Key Responsibilities</h2>
-                  <ul className="space-y-2">
-                    {generatedJR.responsibilities.map((r, i) => (
-                      <li key={i} className="flex items-start gap-3 text-sm text-zinc-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 mt-2 shrink-0" />
-                        <span className={isEditing ? 'bg-white/[0.03] border border-white/10 rounded px-2 py-1 flex-1' : ''} contentEditable={isEditing} suppressContentEditableWarning>{r}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                {responsibilities.length > 0 && (
+                  <div>
+                    <h2 className="text-lg font-semibold text-zinc-200 mb-3">Key Responsibilities</h2>
+                    <ul className="space-y-2">
+                      {responsibilities.map((r, i) => (
+                        <li key={i} className="flex items-start gap-3 text-sm text-zinc-400">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 mt-2 shrink-0" />
+                          <span className={isEditing ? 'bg-white/[0.03] border border-white/10 rounded px-2 py-1 flex-1' : ''} contentEditable={isEditing} suppressContentEditableWarning>{r}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {/* Skills */}
-                <div>
-                  <h2 className="text-lg font-semibold text-zinc-200 mb-3">Required Skills</h2>
-                  <div className="flex flex-wrap gap-2">
-                    {generatedJR.requiredSkills.map((skill) => (
-                      <span key={skill} className="px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-400 text-xs font-medium border border-indigo-500/20">
-                        {skill}
-                      </span>
-                    ))}
+                {skillTags.length > 0 && (
+                  <div>
+                    <h2 className="text-lg font-semibold text-zinc-200 mb-3">Required Skills</h2>
+                    <div className="flex flex-wrap gap-2">
+                      {skillTags.map((skill) => (
+                        <span key={skill} className="px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-400 text-xs font-medium border border-indigo-500/20">
+                          {skill}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Experience */}
-                <div>
-                  <h2 className="text-lg font-semibold text-zinc-200 mb-3">Experience Requirements</h2>
-                  <p className={`text-sm text-zinc-400 leading-relaxed ${isEditing ? 'bg-white/[0.03] border border-white/10 rounded-lg p-4' : ''}`} contentEditable={isEditing} suppressContentEditableWarning>
-                    {generatedJR.experience_req}
-                  </p>
-                </div>
+                {(selectedJR.experience || selectedJR.experience_level) && (
+                  <div>
+                    <h2 className="text-lg font-semibold text-zinc-200 mb-3">Experience Requirements</h2>
+                    <p className={`text-sm text-zinc-400 leading-relaxed capitalize ${isEditing ? 'bg-white/[0.03] border border-white/10 rounded-lg p-4' : ''}`} contentEditable={isEditing} suppressContentEditableWarning>
+                      {selectedJR.experience_level ? `${selectedJR.experience_level} level` : ''}{selectedJR.experience_level && selectedJR.experience ? ' — ' : ''}{selectedJR.experience}
+                    </p>
+                  </div>
+                )}
 
                 {/* Preferred */}
-                <div>
-                  <h2 className="text-lg font-semibold text-zinc-200 mb-3">Preferred Qualifications</h2>
-                  <ul className="space-y-2">
-                    {generatedJR.preferredQualifications.map((q, i) => (
-                      <li key={i} className="flex items-start gap-3 text-sm text-zinc-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-purple-500 mt-2 shrink-0" />
-                        <span>{q}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                {preferredQualifications.length > 0 && (
+                  <div>
+                    <h2 className="text-lg font-semibold text-zinc-200 mb-3">Preferred Qualifications</h2>
+                    <ul className="space-y-2">
+                      {preferredQualifications.map((q, i) => (
+                        <li key={i} className="flex items-start gap-3 text-sm text-zinc-400">
+                          <span className="w-1.5 h-1.5 rounded-full bg-purple-500 mt-2 shrink-0" />
+                          <span>{q}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
-                {/* AI Confidence */}
+                {/* Meta */}
                 <div className="p-4 rounded-xl border border-purple-500/10 bg-purple-500/[0.03]">
                   <div className="flex items-center gap-2 mb-2">
                     <Sparkles className="w-4 h-4 text-purple-400" />
-                    <span className="text-xs font-semibold text-purple-400">AI Confidence</span>
+                    <span className="text-xs font-semibold text-purple-400">JR Details</span>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 h-2 bg-white/[0.05] rounded-full overflow-hidden">
-                      <motion.div initial={{ width: 0 }} animate={{ width: '92%' }} transition={{ duration: 1, delay: 0.5 }} className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full" />
-                    </div>
-                    <span className="text-sm font-bold text-purple-400">92%</span>
+                  <div className="grid grid-cols-2 gap-2 text-xs text-zinc-400">
+                    <span>Priority: <span className="capitalize text-zinc-300">{selectedJR.priority || '—'}</span></span>
+                    <span>Openings: <span className="text-zinc-300">{selectedJR.filled_count ?? 0}/{selectedJR.openings ?? 1}</span></span>
+                    <span>Created by: <span className="text-zinc-300">{selectedJR.created_by_name || '—'}</span></span>
+                    <span>Target date: <span className="text-zinc-300">{selectedJR.target_date || '—'}</span></span>
                   </div>
-                  <p className="text-[10px] text-zinc-500 mt-2">This JR closely matches industry standards and client requirements.</p>
                 </div>
               </div>
             </div>
@@ -447,7 +693,7 @@ export default function JRWorkspacePage() {
                 <FileText className="w-8 h-8 text-zinc-600" />
               </div>
               <h3 className="text-lg font-semibold text-zinc-300">Create your first JR</h3>
-              <p className="text-sm text-zinc-500 mt-1 max-w-sm">Fill out the brief on the left or chat with the AI agent to generate a professional job requisition.</p>
+              <p className="text-sm text-zinc-500 mt-1 max-w-sm">Fill out the brief on the left or select an existing JR from "My JRs" to preview it here.</p>
             </div>
           </div>
         )}

@@ -1,64 +1,35 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Upload, FileText, X, Search, ChevronDown, ChevronUp, Eye, UserPlus, XCircle,
-  Sparkles, Bot, Filter, ArrowUpDown, Check, AlertCircle, Star, Users,
-  Briefcase, GraduationCap, BarChart3, Zap, Target, Award
+  Upload, FileText, X, ChevronDown, ChevronUp, Eye, UserPlus, XCircle,
+  Sparkles, Bot, Check, ArrowUpDown, Target, BarChart3, Award,
+  GraduationCap, Loader2, AlertTriangle
 } from 'lucide-react';
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
   ResponsiveContainer, Legend, Tooltip
 } from 'recharts';
+import {
+  useJRList, useScreenedCandidates, useAnalyzeCVs, useUpdateCandidateStatus,
+  type CandidateRecord,
+} from '@/hooks/useScreener';
 
-// ── Types ────────────────────────────────────────────────────────────────────
+// ── Derived display types ────────────────────────────────────────────────────
 
-interface CandidateResult {
-  id: string;
-  name: string;
-  matchScore: number;
-  experienceFit: number;
-  skillMatch: number;
-  aiRanking: number;
-  status: 'New' | 'Shortlisted' | 'Rejected' | 'Review';
-  experience: string;
-  currentRole: string;
-  skills: string[];
-  education: string;
-  aiReasoning: string;
-  avatar: string;
+type DisplayStatus = 'New' | 'Shortlisted' | 'Rejected' | 'Review';
+
+function deriveStatus(c: CandidateRecord): DisplayStatus {
+  if (c.status === 'rejected') return 'Rejected';
+  if (c.pipeline_stage === 'shortlisted' || c.status === 'hired') return 'Shortlisted';
+  const score = c.score?.matchScore ?? 0;
+  if (score >= 85) return 'Shortlisted';
+  if (score >= 70) return 'Review';
+  return 'New';
 }
 
-// ── Mock Data ────────────────────────────────────────────────────────────────
-
-const jrOptions = [
-  { value: 'jr-001', label: 'Senior Frontend Engineer – TechVista Solutions' },
-  { value: 'jr-002', label: 'Backend Engineer – FinServe Capital' },
-  { value: 'jr-003', label: 'Data Analyst – NovaTech Analytics' },
-];
-
-const mockCandidates: CandidateResult[] = [
-  { id: 's1', name: 'Priya Kapoor', matchScore: 95, experienceFit: 92, skillMatch: 98, aiRanking: 1, status: 'Shortlisted', experience: '6 years', currentRole: 'Frontend Engineer at Razorpay', skills: ['React', 'TypeScript', 'Next.js', 'GraphQL', 'TailwindCSS'], education: 'B.Tech CS – IIT Bombay', aiReasoning: 'Exceptional match across all dimensions. 6 years of React experience with strong TypeScript skills. Has led frontend teams and contributed to design systems. Portfolio demonstrates advanced animation and performance optimization work. Highly recommended for fast-track.', avatar: 'PK' },
-  { id: 's2', name: 'Vikram Patel', matchScore: 91, experienceFit: 95, skillMatch: 88, aiRanking: 2, status: 'Shortlisted', experience: '7 years', currentRole: 'Senior UI Engineer at Flipkart', skills: ['React', 'Vue', 'TypeScript', 'CSS Architecture', 'Webpack'], education: 'M.Tech – IIIT Hyderabad', aiReasoning: 'Very strong candidate with 7 years experience. Broad frontend knowledge including both React and Vue ecosystems. Has architectural experience but GraphQL exposure is limited. Strong leadership background.', avatar: 'VP' },
-  { id: 's3', name: 'Nisha Agarwal', matchScore: 87, experienceFit: 82, skillMatch: 90, aiRanking: 3, status: 'New', experience: '5 years', currentRole: 'Frontend Developer at Swiggy', skills: ['React', 'TypeScript', 'TailwindCSS', 'Testing', 'Storybook'], education: 'B.Tech – NIT Trichy', aiReasoning: 'Strong technical match, especially in React and testing. Storybook experience is a plus for the design system focus. Slightly less experience than ideal but compensated by strong skill depth.', avatar: 'NA' },
-  { id: 's4', name: 'Kavita Reddy', matchScore: 85, experienceFit: 88, skillMatch: 83, aiRanking: 4, status: 'New', experience: '6 years', currentRole: 'UI Lead at Zoho', skills: ['React', 'TypeScript', 'Next.js', 'Figma', 'Accessibility'], education: 'B.E. – Anna University', aiReasoning: 'Good overall fit with strong accessibility focus. Figma collaboration experience is valuable. GraphQL and advanced testing skills could be stronger.', avatar: 'KR' },
-  { id: 's5', name: 'Sneha Iyer', matchScore: 78, experienceFit: 75, skillMatch: 80, aiRanking: 5, status: 'Review', experience: '5 years', currentRole: 'React Developer at Infosys', skills: ['React', 'JavaScript', 'CSS', 'Redux', 'REST APIs'], education: 'B.Tech – VIT', aiReasoning: 'Decent React experience but TypeScript skills are developing. No Next.js or GraphQL experience. Has good fundamentals but may need upskilling in some areas.', avatar: 'SI' },
-  { id: 's6', name: 'Arjun Deshmukh', matchScore: 72, experienceFit: 70, skillMatch: 74, aiRanking: 6, status: 'Review', experience: '4 years', currentRole: 'Frontend Dev at TCS', skills: ['React', 'JavaScript', 'Material UI', 'Git'], education: 'B.Tech – Pune University', aiReasoning: 'Below target experience level. Limited TypeScript and modern tooling exposure. Strong in basic React but lacks advanced ecosystem knowledge.', avatar: 'AD' },
-  { id: 's7', name: 'Rahul Bose', matchScore: 62, experienceFit: 55, skillMatch: 68, aiRanking: 7, status: 'Rejected', experience: '4 years', currentRole: 'Angular Developer at Wipro', skills: ['Angular', 'JavaScript', 'SASS', 'RxJS'], education: 'BCA – Kolkata University', aiReasoning: 'Primary expertise is Angular, not React. Would need significant ramp-up time for the React/TypeScript/Next.js stack. Not recommended for this specific role.', avatar: 'RB' },
-  { id: 's8', name: 'Aditya Verma', matchScore: 45, experienceFit: 40, skillMatch: 50, aiRanking: 8, status: 'Rejected', experience: '2 years', currentRole: 'Junior Dev at Startup', skills: ['HTML', 'CSS', 'JavaScript', 'React Basics'], education: 'BSc CS – Delhi University', aiReasoning: 'Too junior for senior role. Only 2 years experience with basic React knowledge. No TypeScript, Next.js, or advanced tooling experience. Consider for junior positions.', avatar: 'AV' },
-];
-
-const uploadedFiles = [
-  { name: 'Priya_Kapoor_Resume.pdf', size: '245 KB' },
-  { name: 'Vikram_Patel_CV.pdf', size: '312 KB' },
-  { name: 'Nisha_Agarwal_Resume.docx', size: '198 KB' },
-  { name: 'Kavita_Reddy_CV.pdf', size: '267 KB' },
-  { name: 'Sneha_Iyer_Resume.pdf', size: '189 KB' },
-  { name: 'Arjun_Deshmukh_CV.docx', size: '224 KB' },
-  { name: 'Rahul_Bose_Resume.pdf', size: '156 KB' },
-  { name: 'Aditya_Verma_CV.pdf', size: '134 KB' },
-];
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
+function initials(name: string) {
+  return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]?.toUpperCase()).join('') || '??';
+}
 
 function getScoreColor(score: number) {
   if (score >= 85) return '#22c55e';
@@ -66,10 +37,10 @@ function getScoreColor(score: number) {
   return '#ef4444';
 }
 
-function getScoreBg(score: number) {
-  if (score >= 85) return 'bg-emerald-500/20 text-emerald-400';
-  if (score >= 70) return 'bg-amber-500/20 text-amber-400';
-  return 'bg-red-500/20 text-red-400';
+function getScoreTextClass(score: number) {
+  if (score >= 85) return 'text-emerald-400';
+  if (score >= 70) return 'text-amber-400';
+  return 'text-red-400';
 }
 
 const statusColors: Record<string, string> = {
@@ -94,31 +65,58 @@ const CustomTooltip = ({ active, payload }: any) => {
 
 export default function ScreenerPage() {
   const [activeTab, setActiveTab] = useState<'upload' | 'shortlists' | 'comparison'>('upload');
-  const [selectedJR, setSelectedJR] = useState(jrOptions[0].value);
-  const [isScreened, setIsScreened] = useState(true);
+  const [selectedJR, setSelectedJR] = useState<string>('');
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<'matchScore' | 'aiRanking'>('aiRanking');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [comparedCandidates, setComparedCandidates] = useState<string[]>(['s1', 's2', 's3']);
+  const [sortBy, setSortBy] = useState<'matchScore'>('matchScore');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [comparedIds, setComparedIds] = useState<number[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const sortedCandidates = [...mockCandidates].sort((a, b) => {
+  const { data: jrListData, isLoading: jrLoading } = useJRList();
+  const jrOptions = jrListData?.data ?? [];
+  const activeJR = selectedJR || (jrOptions[0]?.jr_id ? String(jrOptions[0].jr_id) : '');
+
+  const { candidates, isLoading: candidatesLoading, isError: candidatesError } = useScreenedCandidates(activeJR || undefined);
+  const analyzeMutation = useAnalyzeCVs();
+  const updateStatus = useUpdateCandidateStatus();
+
+  const sortedCandidates = [...candidates].sort((a, b) => {
     const mul = sortDir === 'asc' ? 1 : -1;
-    return (a[sortBy] - b[sortBy]) * mul;
+    return ((a.score?.matchScore ?? 0) - (b.score?.matchScore ?? 0)) * mul;
   });
 
-  const comparedData = comparedCandidates.map(id => mockCandidates.find(c => c.id === id)!).filter(Boolean);
-
-  const radarData = [
-    { dimension: 'Skills', ...Object.fromEntries(comparedData.map(c => [c.name, c.skillMatch])) },
-    { dimension: 'Experience', ...Object.fromEntries(comparedData.map(c => [c.name, c.experienceFit])) },
-    { dimension: 'Match', ...Object.fromEntries(comparedData.map(c => [c.name, c.matchScore])) },
-    { dimension: 'AI Score', ...Object.fromEntries(comparedData.map(c => [c.name, 100 - (c.aiRanking * 10)])) },
-  ];
+  const comparedData = comparedIds.map(id => candidates.find(c => c.candidate_id === id)).filter(Boolean) as CandidateRecord[];
   const radarColors = ['#6366f1', '#22c55e', '#f59e0b'];
 
-  const toggleSort = (field: 'matchScore' | 'aiRanking') => {
-    if (sortBy === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    else { setSortBy(field); setSortDir('asc'); }
+  const radarData = [
+    { dimension: 'Skills', ...Object.fromEntries(comparedData.map(c => [c.full_name, c.score?.skillMatch ?? 0])) },
+    { dimension: 'Experience', ...Object.fromEntries(comparedData.map(c => [c.full_name, c.score?.experienceFit ?? 0])) },
+    { dimension: 'Match', ...Object.fromEntries(comparedData.map(c => [c.full_name, c.score?.matchScore ?? 0])) },
+  ];
+
+  const toggleSort = () => setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+
+  const handleFiles = (files: FileList | null) => {
+    if (!files) return;
+    const valid = Array.from(files).filter(f => /\.(pdf|docx|txt)$/i.test(f.name));
+    setPendingFiles(prev => [...prev, ...valid].slice(0, 10));
+  };
+
+  const handleScreen = () => {
+    if (!activeJR || pendingFiles.length === 0) return;
+    analyzeMutation.mutate({ jrId: activeJR, files: pendingFiles }, {
+      onSuccess: () => setPendingFiles([]),
+    });
+  };
+
+  const toggleCompare = (id: number) => {
+    setComparedIds(prev => {
+      if (prev.includes(id)) return prev.filter(x => x !== id);
+      if (prev.length >= 3) return prev;
+      return [...prev, id];
+    });
   };
 
   return (
@@ -135,7 +133,6 @@ export default function ScreenerPage() {
             <p className="text-xs text-[#a1a1aa]">AI-powered CV analysis and candidate matching</p>
           </div>
         </div>
-        {/* Tabs */}
         <div className="flex bg-white/5 rounded-lg p-0.5 w-fit">
           {[
             { key: 'upload', label: 'Upload & Screen' },
@@ -156,244 +153,319 @@ export default function ScreenerPage() {
             {/* JR Selector */}
             <div className="mb-4">
               <label className="text-[10px] text-[#a1a1aa] uppercase tracking-wider mb-1 block">Screen Against JR</label>
-              <select value={selectedJR} onChange={e => setSelectedJR(e.target.value)} className="bg-white/5 border border-[#27272a] rounded-lg px-3 py-2.5 text-sm text-[#fafafa] focus:outline-none focus:border-indigo-500/50 w-full max-w-md">
-                {jrOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              <select
+                value={activeJR}
+                onChange={e => setSelectedJR(e.target.value)}
+                disabled={jrLoading || jrOptions.length === 0}
+                className="bg-white/5 border border-[#27272a] rounded-lg px-3 py-2.5 text-sm text-[#fafafa] focus:outline-none focus:border-indigo-500/50 w-full max-w-md disabled:opacity-50"
+              >
+                {jrOptions.length === 0 && <option value="">{jrLoading ? 'Loading open JRs…' : 'No open job requisitions'}</option>}
+                {jrOptions.map(o => <option key={o.jr_id} value={String(o.jr_id)}>{o.jr_title}</option>)}
               </select>
             </div>
 
             {/* Upload Zone */}
-            {!isScreened && (
-              <div className="border-2 border-dashed border-[#27272a] rounded-xl p-12 text-center mb-6 hover:border-indigo-500/30 transition-colors cursor-pointer">
-                <Upload size={40} className="mx-auto text-[#a1a1aa] mb-3" />
-                <p className="text-sm font-medium mb-1">Drop CVs here or click to browse</p>
-                <p className="text-xs text-[#a1a1aa]">Accepted: PDF, DOC, DOCX · Max 10 files</p>
-              </div>
-            )}
+            <div
+              onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={e => { e.preventDefault(); setIsDragging(false); handleFiles(e.dataTransfer.files); }}
+              onClick={() => fileInputRef.current?.click()}
+              className={`border-2 border-dashed rounded-xl p-12 text-center mb-4 transition-colors cursor-pointer ${isDragging ? 'border-indigo-500/60 bg-indigo-500/5' : 'border-[#27272a] hover:border-indigo-500/30'}`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.docx,.txt"
+                className="hidden"
+                onChange={e => handleFiles(e.target.files)}
+              />
+              <Upload size={40} className="mx-auto text-[#a1a1aa] mb-3" />
+              <p className="text-sm font-medium mb-1">Drop CVs here or click to browse</p>
+              <p className="text-xs text-[#a1a1aa]">Accepted: PDF, DOCX, TXT · Max 10 files</p>
+            </div>
 
-            {/* Uploaded Files */}
-            {isScreened && (
+            {/* Pending Files */}
+            {pendingFiles.length > 0 && (
               <div className="mb-4 p-4 bg-white/[0.02] border border-[#27272a] rounded-xl">
                 <div className="flex items-center justify-between mb-3">
-                  <p className="text-xs font-semibold">{uploadedFiles.length} files uploaded</p>
-                  <span className="text-[10px] text-emerald-400 flex items-center gap-1"><Check size={10} /> Screened</span>
+                  <p className="text-xs font-semibold">{pendingFiles.length} file(s) ready to screen</p>
+                  <button
+                    onClick={handleScreen}
+                    disabled={!activeJR || analyzeMutation.isPending}
+                    className="flex items-center gap-2 text-xs font-medium bg-indigo-500/20 text-indigo-400 px-3 py-1.5 rounded-lg hover:bg-indigo-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {analyzeMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                    {analyzeMutation.isPending ? 'Screening…' : 'Screen Candidates'}
+                  </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {uploadedFiles.map(f => (
-                    <span key={f.name} className="flex items-center gap-1.5 text-[10px] bg-white/5 border border-[#27272a] px-2 py-1 rounded-lg">
-                      <FileText size={10} className="text-indigo-400" /> {f.name} <span className="text-[#a1a1aa]">({f.size})</span>
+                  {pendingFiles.map((f, i) => (
+                    <span key={`${f.name}-${i}`} className="flex items-center gap-1.5 text-[10px] bg-white/5 border border-[#27272a] px-2 py-1 rounded-lg">
+                      <FileText size={10} className="text-indigo-400" /> {f.name}
+                      <X size={10} className="cursor-pointer hover:text-red-400" onClick={() => setPendingFiles(prev => prev.filter((_, idx) => idx !== i))} />
                     </span>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Results Table */}
-            {isScreened && (
-              <div className="bg-white/[0.02] border border-[#27272a] rounded-xl overflow-hidden">
-                {/* Table Header */}
-                <div className="grid grid-cols-[2fr_1fr_1fr_1fr_0.5fr_0.8fr_0.8fr] gap-2 px-4 py-3 border-b border-[#27272a] text-[10px] uppercase tracking-wider text-[#a1a1aa] font-medium">
-                  <span>Candidate</span>
-                  <button onClick={() => toggleSort('matchScore')} className="flex items-center gap-1 hover:text-[#fafafa]">Match Score <ArrowUpDown size={10} /></button>
-                  <span>Experience Fit</span>
-                  <span>Skill Match</span>
-                  <button onClick={() => toggleSort('aiRanking')} className="flex items-center gap-1 hover:text-[#fafafa]">AI Rank <ArrowUpDown size={10} /></button>
-                  <span>Status</span>
-                  <span>Actions</span>
+            {/* Analyze errors */}
+            {analyzeMutation.isSuccess && analyzeMutation.data.errors?.length > 0 && (
+              <div className="mb-4 flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
+                <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-300">
+                  {analyzeMutation.data.errors.map(e => <p key={e.fileName}>{e.fileName}: {e.error}</p>)}
                 </div>
-                {/* Rows */}
-                {sortedCandidates.map(c => (
-                  <div key={c.id}>
-                    <div
-                      onClick={() => setExpandedRow(expandedRow === c.id ? null : c.id)}
-                      className="grid grid-cols-[2fr_1fr_1fr_1fr_0.5fr_0.8fr_0.8fr] gap-2 px-4 py-3 border-b border-[#27272a] hover:bg-white/[0.03] cursor-pointer transition-colors items-center"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-7 h-7 rounded-full bg-indigo-500/20 flex items-center justify-center text-[10px] font-bold text-indigo-400 shrink-0">{c.avatar}</div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium truncate">{c.name}</p>
-                          <p className="text-[10px] text-[#a1a1aa] truncate">{c.currentRole}</p>
-                        </div>
-                        {expandedRow === c.id ? <ChevronUp size={12} className="shrink-0 text-[#a1a1aa]" /> : <ChevronDown size={12} className="shrink-0 text-[#a1a1aa]" />}
-                      </div>
-                      {/* Match Score Bar */}
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
-                            <div className="h-full rounded-full" style={{ width: `${c.matchScore}%`, backgroundColor: getScoreColor(c.matchScore) }} />
-                          </div>
-                          <span className="text-xs font-bold" style={{ color: getScoreColor(c.matchScore) }}>{c.matchScore}%</span>
-                        </div>
-                      </div>
-                      <div className="text-xs" style={{ color: getScoreColor(c.experienceFit) }}>{c.experienceFit}%</div>
-                      <div className="text-xs" style={{ color: getScoreColor(c.skillMatch) }}>{c.skillMatch}%</div>
-                      <div className="text-xs font-bold text-center">#{c.aiRanking}</div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium w-fit ${statusColors[c.status]}`}>{c.status}</span>
-                      <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
-                        <button className="p-1 rounded hover:bg-emerald-500/20 text-[#a1a1aa] hover:text-emerald-400 transition-colors" title="Shortlist"><UserPlus size={12} /></button>
-                        <button className="p-1 rounded hover:bg-red-500/20 text-[#a1a1aa] hover:text-red-400 transition-colors" title="Reject"><XCircle size={12} /></button>
-                        <button className="p-1 rounded hover:bg-indigo-500/20 text-[#a1a1aa] hover:text-indigo-400 transition-colors" title="View Detail"><Eye size={12} /></button>
-                      </div>
-                    </div>
-                    {/* Expanded Row */}
-                    <AnimatePresence>
-                      {expandedRow === c.id && (
-                        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-                          <div className="px-6 py-4 bg-white/[0.02] border-b border-[#27272a]">
-                            <div className="flex items-start gap-2 mb-3">
-                              <Sparkles size={12} className="text-purple-400 mt-0.5 shrink-0" />
-                              <div>
-                                <p className="text-[10px] uppercase tracking-wider text-purple-400 font-semibold mb-1">AI Reasoning</p>
-                                <p className="text-xs text-[#a1a1aa] leading-relaxed">{c.aiReasoning}</p>
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              <span className="text-[10px] text-[#a1a1aa]">Skills:</span>
-                              {c.skills.map(s => (
-                                <span key={s} className="text-[10px] bg-indigo-500/15 text-indigo-300 px-2 py-0.5 rounded">{s}</span>
-                              ))}
-                            </div>
-                            <p className="text-[10px] text-[#a1a1aa] mt-2"><GraduationCap size={10} className="inline mr-1" />{c.education} · {c.experience} experience</p>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                ))}
               </div>
             )}
+            {analyzeMutation.isError && (
+              <div className="mb-4 flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-xl p-3">
+                <AlertTriangle size={14} className="text-red-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-red-300">{analyzeMutation.error instanceof Error ? analyzeMutation.error.message : 'Screening failed'}</p>
+              </div>
+            )}
+
+            {/* Results Table */}
+            <div className="bg-white/[0.02] border border-[#27272a] rounded-xl overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-[#27272a]">
+                <p className="text-xs font-semibold">{candidatesLoading ? 'Loading…' : `${candidates.length} screened candidate(s) for this JR`}</p>
+                {!candidatesLoading && <span className="text-[10px] text-emerald-400 flex items-center gap-1"><Check size={10} /> Live from candidates table</span>}
+              </div>
+
+              {candidatesError ? (
+                <div className="py-16 text-center text-xs text-red-400">Couldn't load candidates for this JR.</div>
+              ) : candidatesLoading ? (
+                <div className="py-16 text-center"><Loader2 size={24} className="mx-auto text-indigo-400 animate-spin" /></div>
+              ) : candidates.length === 0 ? (
+                <div className="py-16 text-center">
+                  <Bot size={32} className="mx-auto text-[#27272a] mb-3" />
+                  <p className="text-xs text-[#a1a1aa]">No candidates screened yet for this JR</p>
+                  <p className="text-[10px] text-[#52525b] mt-1">Upload CVs above to run the AI screener</p>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-[2fr_1fr_1fr_1fr_0.8fr_0.8fr] gap-2 px-4 py-3 border-b border-[#27272a] text-[10px] uppercase tracking-wider text-[#a1a1aa] font-medium">
+                    <span>Candidate</span>
+                    <button onClick={toggleSort} className="flex items-center gap-1 hover:text-[#fafafa]">Match Score <ArrowUpDown size={10} /></button>
+                    <span>Experience Fit</span>
+                    <span>Skill Match</span>
+                    <span>Status</span>
+                    <span>Actions</span>
+                  </div>
+                  {sortedCandidates.map(c => {
+                    const status = deriveStatus(c);
+                    const matchScore = c.score?.matchScore ?? 0;
+                    const experienceFit = c.score?.experienceFit ?? 0;
+                    const skillMatch = c.score?.skillMatch ?? 0;
+                    const isExpanded = expandedRow === String(c.candidate_id);
+                    return (
+                      <div key={c.candidate_id}>
+                        <div
+                          onClick={() => setExpandedRow(isExpanded ? null : String(c.candidate_id))}
+                          className="grid grid-cols-[2fr_1fr_1fr_1fr_0.8fr_0.8fr] gap-2 px-4 py-3 border-b border-[#27272a] hover:bg-white/[0.03] cursor-pointer transition-colors items-center"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-7 h-7 rounded-full bg-indigo-500/20 flex items-center justify-center text-[10px] font-bold text-indigo-400 shrink-0">{initials(c.full_name)}</div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium truncate">{c.full_name}</p>
+                              <p className="text-[10px] text-[#a1a1aa] truncate">{c.current_title || 'Title unknown'}{c.current_company ? ` at ${c.current_company}` : ''}</p>
+                            </div>
+                            {isExpanded ? <ChevronUp size={12} className="shrink-0 text-[#a1a1aa]" /> : <ChevronDown size={12} className="shrink-0 text-[#a1a1aa]" />}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                                <div className="h-full rounded-full" style={{ width: `${matchScore}%`, backgroundColor: getScoreColor(matchScore) }} />
+                              </div>
+                              <span className={`text-xs font-bold ${getScoreTextClass(matchScore)}`}>{matchScore}%</span>
+                            </div>
+                          </div>
+                          <div className={`text-xs ${getScoreTextClass(experienceFit)}`}>{experienceFit}%</div>
+                          <div className={`text-xs ${getScoreTextClass(skillMatch)}`}>{skillMatch}%</div>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium w-fit ${statusColors[status]}`}>{status}</span>
+                          <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                            <button
+                              onClick={() => updateStatus.mutate({ candidateId: c.candidate_id, pipeline_stage: 'shortlisted' })}
+                              className="p-1 rounded hover:bg-emerald-500/20 text-[#a1a1aa] hover:text-emerald-400 transition-colors" title="Shortlist"
+                            ><UserPlus size={12} /></button>
+                            <button
+                              onClick={() => updateStatus.mutate({ candidateId: c.candidate_id, status: 'rejected' })}
+                              className="p-1 rounded hover:bg-red-500/20 text-[#a1a1aa] hover:text-red-400 transition-colors" title="Reject"
+                            ><XCircle size={12} /></button>
+                            <button className="p-1 rounded hover:bg-indigo-500/20 text-[#a1a1aa] hover:text-indigo-400 transition-colors" title="View Detail"><Eye size={12} /></button>
+                          </div>
+                        </div>
+                        <AnimatePresence>
+                          {isExpanded && (
+                            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                              <div className="px-6 py-4 bg-white/[0.02] border-b border-[#27272a]">
+                                <div className="flex items-start gap-2 mb-3">
+                                  <Sparkles size={12} className="text-purple-400 mt-0.5 shrink-0" />
+                                  <div>
+                                    <p className="text-[10px] uppercase tracking-wider text-purple-400 font-semibold mb-1">AI Reasoning</p>
+                                    <p className="text-xs text-[#a1a1aa] leading-relaxed">{c.notes || 'No reasoning recorded.'}</p>
+                                  </div>
+                                </div>
+                                {(c.skill_gaps?.length ?? 0) > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 mb-2">
+                                    <span className="text-[10px] text-[#a1a1aa]">Skill gaps:</span>
+                                    {c.skill_gaps!.map(s => (
+                                      <span key={s} className="text-[10px] bg-red-500/15 text-red-300 px-2 py-0.5 rounded">{s}</span>
+                                    ))}
+                                  </div>
+                                )}
+                                <div className="flex flex-wrap gap-1.5 mt-2">
+                                  <span className="text-[10px] text-[#a1a1aa]">Skills:</span>
+                                  {(c.skills ?? []).map(s => (
+                                    <span key={s} className="text-[10px] bg-indigo-500/15 text-indigo-300 px-2 py-0.5 rounded">{s}</span>
+                                  ))}
+                                </div>
+                                <p className="text-[10px] text-[#a1a1aa] mt-2 flex items-center gap-1">
+                                  <GraduationCap size={10} /> {c.education || 'Education unknown'} · {c.total_years_experience ?? '?'} yrs experience
+                                </p>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
           </motion.div>
         )}
 
         {/* ════════ Shortlists Tab ════════ */}
         {activeTab === 'shortlists' && (
           <motion.div key="shortlists" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-            <h2 className="text-sm font-semibold mb-4">Shortlisted Candidates – Senior Frontend Engineer</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {mockCandidates.filter(c => c.status === 'Shortlisted' || c.matchScore >= 85).map(c => (
-                <motion.div key={c.id} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-4 hover:bg-white/[0.07] transition-colors group">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className="w-10 h-10 rounded-full bg-indigo-500/20 flex items-center justify-center text-sm font-bold text-indigo-400">{c.avatar}</div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold truncate">{c.name}</p>
-                      <p className="text-[10px] text-[#a1a1aa]">{c.experience}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`text-lg font-bold ${getScoreBg(c.matchScore).split(' ')[1]}`}>{c.matchScore}%</span>
-                    <span className="text-[10px] text-[#a1a1aa]">match</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1 mb-3">
-                    {c.skills.slice(0, 4).map(s => (
-                      <span key={s} className="text-[9px] bg-indigo-500/15 text-indigo-300 px-1.5 py-0.5 rounded">{s}</span>
-                    ))}
-                    {c.skills.length > 4 && <span className="text-[9px] text-[#a1a1aa]">+{c.skills.length - 4}</span>}
-                  </div>
-                  {/* AI Score Bar */}
-                  <div className="mb-3">
-                    <div className="flex items-center justify-between text-[10px] text-[#a1a1aa] mb-1">
-                      <span>AI Score</span>
-                      <span style={{ color: getScoreColor(c.matchScore) }}>{c.matchScore}%</span>
-                    </div>
-                    <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full transition-all" style={{ width: `${c.matchScore}%`, backgroundColor: getScoreColor(c.matchScore) }} />
-                    </div>
-                  </div>
-                  <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button className="flex-1 text-[10px] bg-indigo-500/20 text-indigo-400 py-1.5 rounded-lg hover:bg-indigo-500/30 transition-colors">View</button>
-                    <button className="flex-1 text-[10px] bg-emerald-500/20 text-emerald-400 py-1.5 rounded-lg hover:bg-emerald-500/30 transition-colors">Pipeline</button>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
+            <h2 className="text-sm font-semibold mb-4">Shortlisted Candidates</h2>
+            {candidatesLoading ? (
+              <div className="py-16 text-center"><Loader2 size={24} className="mx-auto text-indigo-400 animate-spin" /></div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {candidates.filter(c => deriveStatus(c) === 'Shortlisted').map(c => {
+                  const matchScore = c.score?.matchScore ?? 0;
+                  return (
+                    <motion.div key={c.candidate_id} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-4 hover:bg-white/[0.07] transition-colors group">
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className="w-10 h-10 rounded-full bg-indigo-500/20 flex items-center justify-center text-sm font-bold text-indigo-400">{initials(c.full_name)}</div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">{c.full_name}</p>
+                          <p className="text-[10px] text-[#a1a1aa]">{c.total_years_experience ?? '?'} yrs experience</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 mb-3">
+                        <span className={`text-lg font-bold ${getScoreTextClass(matchScore)}`}>{matchScore}%</span>
+                        <span className="text-[10px] text-[#a1a1aa]">match</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1 mb-3">
+                        {(c.skills ?? []).slice(0, 4).map(s => (
+                          <span key={s} className="text-[9px] bg-indigo-500/15 text-indigo-300 px-1.5 py-0.5 rounded">{s}</span>
+                        ))}
+                        {(c.skills?.length ?? 0) > 4 && <span className="text-[9px] text-[#a1a1aa]">+{(c.skills!.length - 4)}</span>}
+                      </div>
+                      <div className="mb-3">
+                        <div className="flex items-center justify-between text-[10px] text-[#a1a1aa] mb-1">
+                          <span>Match Score</span>
+                          <span style={{ color: getScoreColor(matchScore) }}>{matchScore}%</span>
+                        </div>
+                        <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                          <div className="h-full rounded-full transition-all" style={{ width: `${matchScore}%`, backgroundColor: getScoreColor(matchScore) }} />
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+                {candidates.filter(c => deriveStatus(c) === 'Shortlisted').length === 0 && (
+                  <p className="text-xs text-[#a1a1aa] col-span-full text-center py-10">No shortlisted candidates for this JR yet.</p>
+                )}
+              </div>
+            )}
           </motion.div>
         )}
 
         {/* ════════ Comparison Tab ════════ */}
         {activeTab === 'comparison' && (
           <motion.div key="comparison" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
               <h2 className="text-sm font-semibold">Candidate Comparison</h2>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] text-[#a1a1aa]">Comparing:</span>
-                {comparedData.map(c => (
-                  <span key={c.id} className="text-[10px] bg-indigo-500/20 text-indigo-400 px-2 py-1 rounded-lg flex items-center gap-1">
-                    {c.name} <X size={10} className="cursor-pointer hover:text-white" onClick={() => setComparedCandidates(prev => prev.filter(id => id !== c.id))} />
-                  </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] text-[#a1a1aa]">Pick up to 3:</span>
+                {candidates.map(c => (
+                  <button
+                    key={c.candidate_id}
+                    onClick={() => toggleCompare(c.candidate_id)}
+                    className={`text-[10px] px-2 py-1 rounded-lg flex items-center gap-1 transition-colors ${comparedIds.includes(c.candidate_id) ? 'bg-indigo-500/30 text-indigo-300' : 'bg-white/5 text-[#a1a1aa] hover:bg-white/10'}`}
+                  >
+                    {c.full_name.split(' ')[0]}
+                  </button>
                 ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Radar Chart */}
-              <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-5">
-                <h3 className="text-xs font-semibold mb-4 flex items-center gap-2"><Target size={14} className="text-indigo-400" /> Comparison Radar</h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <RadarChart data={radarData}>
-                    <PolarGrid stroke="#27272a" />
-                    <PolarAngleAxis dataKey="dimension" tick={{ fill: '#a1a1aa', fontSize: 11 }} />
-                    <PolarRadiusAxis tick={{ fill: '#a1a1aa', fontSize: 9 }} domain={[0, 100]} />
-                    {comparedData.map((c, i) => (
-                      <Radar key={c.id} name={c.name} dataKey={c.name} stroke={radarColors[i]} fill={radarColors[i]} fillOpacity={0.15} strokeWidth={2} />
-                    ))}
-                    <Legend formatter={v => <span className="text-xs text-[#a1a1aa]">{v}</span>} />
-                    <Tooltip content={<CustomTooltip />} />
-                  </RadarChart>
-                </ResponsiveContainer>
-              </div>
+            {comparedData.length === 0 ? (
+              <p className="text-xs text-[#a1a1aa] text-center py-16">Select candidates above to compare them.</p>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-5">
+                  <h3 className="text-xs font-semibold mb-4 flex items-center gap-2"><Target size={14} className="text-indigo-400" /> Comparison Radar</h3>
+                  <ResponsiveContainer width="100%" height={300}>
+                    <RadarChart data={radarData}>
+                      <PolarGrid stroke="#27272a" />
+                      <PolarAngleAxis dataKey="dimension" tick={{ fill: '#a1a1aa', fontSize: 11 }} />
+                      <PolarRadiusAxis tick={{ fill: '#a1a1aa', fontSize: 9 }} domain={[0, 100]} />
+                      {comparedData.map((c, i) => (
+                        <Radar key={c.candidate_id} name={c.full_name} dataKey={c.full_name} stroke={radarColors[i]} fill={radarColors[i]} fillOpacity={0.15} strokeWidth={2} />
+                      ))}
+                      <Legend formatter={v => <span className="text-xs text-[#a1a1aa]">{v}</span>} />
+                      <Tooltip content={<CustomTooltip />} />
+                    </RadarChart>
+                  </ResponsiveContainer>
+                </div>
 
-              {/* Comparison Table */}
-              <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-5">
-                <h3 className="text-xs font-semibold mb-4 flex items-center gap-2"><BarChart3 size={14} className="text-emerald-400" /> Detailed Breakdown</h3>
-                <div className="space-y-4">
-                  {[
-                    { label: 'Match Score', key: 'matchScore' as const },
-                    { label: 'Skills Match', key: 'skillMatch' as const },
-                    { label: 'Experience Fit', key: 'experienceFit' as const },
-                  ].map(dim => (
-                    <div key={dim.key}>
-                      <p className="text-[10px] text-[#a1a1aa] uppercase tracking-wider mb-2">{dim.label}</p>
-                      {comparedData.map((c, i) => {
-                        const val = c[dim.key];
-                        const isMax = val === Math.max(...comparedData.map(x => x[dim.key]));
-                        return (
-                          <div key={c.id} className="flex items-center gap-2 mb-1.5">
-                            <span className="text-[10px] w-20 truncate" style={{ color: radarColors[i] }}>{c.name.split(' ')[0]}</span>
-                            <div className="flex-1 h-2 bg-white/10 rounded-full overflow-hidden">
-                              <motion.div initial={{ width: 0 }} animate={{ width: `${val}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full" style={{ backgroundColor: radarColors[i] }} />
+                <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-5">
+                  <h3 className="text-xs font-semibold mb-4 flex items-center gap-2"><BarChart3 size={14} className="text-emerald-400" /> Detailed Breakdown</h3>
+                  <div className="space-y-4">
+                    {[
+                      { label: 'Match Score', get: (c: CandidateRecord) => c.score?.matchScore ?? 0 },
+                      { label: 'Skills Match', get: (c: CandidateRecord) => c.score?.skillMatch ?? 0 },
+                      { label: 'Experience Fit', get: (c: CandidateRecord) => c.score?.experienceFit ?? 0 },
+                    ].map(dim => (
+                      <div key={dim.label}>
+                        <p className="text-[10px] text-[#a1a1aa] uppercase tracking-wider mb-2">{dim.label}</p>
+                        {comparedData.map((c, i) => {
+                          const val = dim.get(c);
+                          const isMax = val === Math.max(...comparedData.map(dim.get));
+                          return (
+                            <div key={c.candidate_id} className="flex items-center gap-2 mb-1.5">
+                              <span className="text-[10px] w-20 truncate" style={{ color: radarColors[i] }}>{c.full_name.split(' ')[0]}</span>
+                              <div className="flex-1 h-2 bg-white/10 rounded-full overflow-hidden">
+                                <motion.div initial={{ width: 0 }} animate={{ width: `${val}%` }} transition={{ duration: 0.8 }} className="h-full rounded-full" style={{ backgroundColor: radarColors[i] }} />
+                              </div>
+                              <span className={`text-xs font-bold w-10 text-right ${isMax ? 'text-emerald-400' : 'text-[#a1a1aa]'}`}>
+                                {val}%{isMax && <Award size={8} className="inline ml-0.5" />}
+                              </span>
                             </div>
-                            <span className={`text-xs font-bold w-10 text-right ${isMax ? 'text-emerald-400' : 'text-[#a1a1aa]'}`}>
-                              {val}%{isMax && <Award size={8} className="inline ml-0.5" />}
-                            </span>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
+                    ))}
+
+                    <div>
+                      <p className="text-[10px] text-[#a1a1aa] uppercase tracking-wider mb-2">Education</p>
+                      {comparedData.map((c, i) => (
+                        <div key={c.candidate_id} className="flex items-center gap-2 mb-1.5">
+                          <span className="text-[10px] w-20 truncate" style={{ color: radarColors[i] }}>{c.full_name.split(' ')[0]}</span>
+                          <span className="text-xs text-[#a1a1aa]">{c.education || 'Unknown'}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-
-                  {/* Education */}
-                  <div>
-                    <p className="text-[10px] text-[#a1a1aa] uppercase tracking-wider mb-2">Education</p>
-                    {comparedData.map((c, i) => (
-                      <div key={c.id} className="flex items-center gap-2 mb-1.5">
-                        <span className="text-[10px] w-20 truncate" style={{ color: radarColors[i] }}>{c.name.split(' ')[0]}</span>
-                        <span className="text-xs text-[#a1a1aa]">{c.education}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* AI Ranking */}
-                  <div>
-                    <p className="text-[10px] text-[#a1a1aa] uppercase tracking-wider mb-2">AI Ranking</p>
-                    {comparedData.map((c, i) => (
-                      <div key={c.id} className="flex items-center gap-2 mb-1.5">
-                        <span className="text-[10px] w-20 truncate" style={{ color: radarColors[i] }}>{c.name.split(' ')[0]}</span>
-                        <span className={`text-xs font-bold ${c.aiRanking === 1 ? 'text-emerald-400' : 'text-[#a1a1aa]'}`}>#{c.aiRanking}</span>
-                      </div>
-                    ))}
                   </div>
                 </div>
               </div>
-            </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

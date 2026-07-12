@@ -1,54 +1,18 @@
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Activity, Search, Calendar, ChevronDown, ChevronRight, Download,
+  Activity, Search, ChevronDown, ChevronRight, Download,
   Plus, Edit, Trash2, CheckCircle2, XCircle, UserPlus, Bot,
-  FileText, Filter, User, Clock
+  FileText, User, Clock, Loader2, AlertTriangle
 } from 'lucide-react';
+import { useActivityLogs, type ActivityLogEntry } from '@/hooks/useActivityLogs';
 
 // ─── Animations ────────────────────────────────────────────────────────────────
 const pageVariants = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.04 } } };
 const itemVariants = { hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4 } } };
 
-// ─── Types ─────────────────────────────────────────────────────────────────────
-interface ActivityLog {
-  id: string;
-  timestamp: string;
-  user: string;
-  userAvatar: string;
-  action: 'Created' | 'Updated' | 'Deleted' | 'Approved' | 'Rejected' | 'Assigned' | 'Generated';
-  entity: string;
-  entityType: string;
-  details: string;
-  status: 'Success' | 'Failed' | 'Pending';
-  isAI: boolean;
-  metadata?: Record<string, string>;
-}
-
-// ─── Mock Data ─────────────────────────────────────────────────────────────────
-const mockLogs: ActivityLog[] = [
-  { id: '1', timestamp: '2025-05-28 20:12:00', user: 'AI Screener', userAvatar: 'AS', action: 'Generated', entity: 'Candidate Shortlist for JR-101', entityType: 'Pipeline', details: 'Screened 14 candidates against "Senior React Developer" requirements. 8 candidates shortlisted with match score > 70%.', status: 'Success', isAI: true, metadata: { 'Candidates Processed': '14', 'Shortlisted': '8', 'Avg Match Score': '78%' } },
-  { id: '2', timestamp: '2025-05-28 19:45:00', user: 'Priya Sharma', userAvatar: 'PS', action: 'Created', entity: 'Job Requirement JR-108', entityType: 'JR', details: 'Created new job requirement "Full Stack Developer" for TechCorp Solutions.', status: 'Success', isAI: false, metadata: { 'Client': 'TechCorp', 'Priority': 'High', 'Openings': '2' } },
-  { id: '3', timestamp: '2025-05-28 19:30:00', user: 'AI JR Drafter', userAvatar: 'JD', action: 'Generated', entity: 'JR Description for JR-108', entityType: 'JR', details: 'Auto-generated job description with market-aligned compensation data and required skill sets.', status: 'Success', isAI: true, metadata: { 'Words Generated': '450', 'Market Data Sources': '3' } },
-  { id: '4', timestamp: '2025-05-28 18:55:00', user: 'Rahul Verma', userAvatar: 'RV', action: 'Updated', entity: 'Candidate Arjun M. Profile', entityType: 'Candidate', details: 'Updated interview feedback and moved candidate from "Interviewed" to "Offered" stage.', status: 'Success', isAI: false },
-  { id: '5', timestamp: '2025-05-28 18:20:00', user: 'Admin', userAvatar: 'AD', action: 'Approved', entity: 'Offer Letter for Meera K.', entityType: 'Offer', details: 'Approved offer letter for Meera K. for the position of QA Automation Lead at TechCorp.', status: 'Success', isAI: false, metadata: { 'Position': 'QA Automation Lead', 'Compensation': '₹28 LPA' } },
-  { id: '6', timestamp: '2025-05-28 17:40:00', user: 'AI Pipeline Tracker', userAvatar: 'PT', action: 'Generated', entity: 'Stall Alert for 3 Candidates', entityType: 'Alert', details: 'Detected 3 candidates stalled at Interview stage for more than 5 days. Auto-generated nudge notifications.', status: 'Success', isAI: true, metadata: { 'Stalled Candidates': '3', 'Avg Days Stalled': '6.2' } },
-  { id: '7', timestamp: '2025-05-28 16:15:00', user: 'Ananya Patel', userAvatar: 'AP', action: 'Assigned', entity: 'TA to CloudBase Account', entityType: 'Assignment', details: 'Assigned Vikram Singh as secondary TA for CloudBase Technologies account.', status: 'Success', isAI: false },
-  { id: '8', timestamp: '2025-05-28 15:30:00', user: 'Admin', userAvatar: 'AD', action: 'Rejected', entity: 'Candidate Suresh P. Application', entityType: 'Candidate', details: 'Rejected candidate application due to insufficient experience. Candidate notified via email.', status: 'Success', isAI: false },
-  { id: '9', timestamp: '2025-05-28 14:50:00', user: 'AI Report Generator', userAvatar: 'RG', action: 'Generated', entity: 'Weekly Performance Report', entityType: 'Report', details: 'Generated and distributed weekly performance report to all admins and TAs.', status: 'Success', isAI: true, metadata: { 'Recipients': '8', 'Pages': '12', 'Charts': '6' } },
-  { id: '10', timestamp: '2025-05-28 13:20:00', user: 'Vikram Singh', userAvatar: 'VS', action: 'Created', entity: 'Client Note for AI Solutions', entityType: 'Note', details: 'Added client note: "Client prefers candidates with research background. Flexible on years of experience."', status: 'Success', isAI: false },
-  { id: '11', timestamp: '2025-05-28 12:00:00', user: 'AI Screener', userAvatar: 'AS', action: 'Generated', entity: 'Bulk Resume Processing', entityType: 'Pipeline', details: 'Processed 23 resumes uploaded for "ML Engineer" position. 12 passed initial screening.', status: 'Success', isAI: true, metadata: { 'Total Resumes': '23', 'Passed': '12', 'Rejected': '11' } },
-  { id: '12', timestamp: '2025-05-28 11:30:00', user: 'Neha Gupta', userAvatar: 'NG', action: 'Updated', entity: 'Client FinTech Pro Status', entityType: 'Client', details: 'Updated client status from "On Hold" to "Active". Reactivated 2 pending job requirements.', status: 'Success', isAI: false },
-  { id: '13', timestamp: '2025-05-28 10:45:00', user: 'Admin', userAvatar: 'AD', action: 'Deleted', entity: 'Duplicate JR-095', entityType: 'JR', details: 'Removed duplicate job requirement that was accidentally created. No candidates were affected.', status: 'Success', isAI: false },
-  { id: '14', timestamp: '2025-05-28 10:00:00', user: 'AI Pipeline Tracker', userAvatar: 'PT', action: 'Generated', entity: 'SLA Breach Warning', entityType: 'Alert', details: 'Generated SLA breach warning for DataFlow Inc - "Data Engineer" position. 2 days past screening deadline.', status: 'Success', isAI: true, metadata: { 'Client': 'DataFlow Inc', 'Days Overdue': '2' } },
-  { id: '15', timestamp: '2025-05-27 18:00:00', user: 'Priya Sharma', userAvatar: 'PS', action: 'Created', entity: 'Interview Schedule for 4 Candidates', entityType: 'Schedule', details: 'Scheduled technical interviews for 4 shortlisted candidates for TechCorp "Backend Engineer" role.', status: 'Success', isAI: false, metadata: { 'Candidates': '4', 'Interview Type': 'Technical' } },
-  { id: '16', timestamp: '2025-05-27 16:30:00', user: 'AI Screener', userAvatar: 'AS', action: 'Generated', entity: 'Auto-Rejection Batch', entityType: 'Pipeline', details: 'Auto-rejected 6 candidates with match scores below 40% threshold. Notification emails sent.', status: 'Success', isAI: true, metadata: { 'Rejected': '6', 'Threshold': '40%' } },
-  { id: '17', timestamp: '2025-05-27 14:15:00', user: 'System', userAvatar: 'SY', action: 'Updated', entity: 'Agent Configuration', entityType: 'Config', details: 'Updated screening threshold from 65% to 70%. Change made by Admin.', status: 'Success', isAI: false },
-  { id: '18', timestamp: '2025-05-27 11:00:00', user: 'AI JR Drafter', userAvatar: 'JD', action: 'Generated', entity: 'Market Salary Insights', entityType: 'Report', details: 'Generated market salary insights for "DevOps Engineer" role. Recommended compensation range: ₹18-28 LPA.', status: 'Failed', isAI: true, metadata: { 'Error': 'Partial data - 2/5 sources unavailable' } },
-];
-
-const actionTypes = ['All', 'Created', 'Updated', 'Deleted', 'Approved', 'Rejected', 'Assigned', 'Generated'];
-const entityTypes = ['All', 'JR', 'Candidate', 'Pipeline', 'Client', 'Report', 'Alert', 'Config', 'Offer', 'Note', 'Assignment', 'Schedule'];
+const actionTypes = ['All', 'Created', 'Updated', 'Deleted'];
+const entityTypes = ['All', 'Client', 'Job Requisition', 'Candidate', 'Interview Stage', 'User'];
 
 // ─── Sub-Components ────────────────────────────────────────────────────────────
 function Dropdown({ value, onChange, options, className = '' }: { value: string; onChange: (v: string) => void; options: string[]; className?: string }) {
@@ -103,6 +67,7 @@ function StatusDot({ status }: { status: string }) {
   );
 }
 
+// getActionIcon kept for potential future use in a compact/mobile view
 function getActionIcon(action: string) {
   switch (action) {
     case 'Created': return <Plus size={12} />;
@@ -118,6 +83,8 @@ function getActionIcon(action: string) {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function ActivityLogsPage() {
+  const { logs, total, isLoading, isError, error, refetch, isFetching } = useActivityLogs({ limit: 200 });
+
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('All');
   const [entityFilter, setEntityFilter] = useState('All');
@@ -126,10 +93,10 @@ export default function ActivityLogsPage() {
   const [page, setPage] = useState(1);
   const perPage = 10;
 
-  const uniqueUsers = ['All', ...Array.from(new Set(mockLogs.map(l => l.user)))];
+  const uniqueUsers = useMemo(() => ['All', ...Array.from(new Set(logs.map(l => l.user)))], [logs]);
 
   const filteredLogs = useMemo(() => {
-    return mockLogs.filter(log => {
+    return logs.filter((log: ActivityLogEntry) => {
       const matchesSearch = search === '' ||
         log.entity.toLowerCase().includes(search.toLowerCase()) ||
         log.details.toLowerCase().includes(search.toLowerCase()) ||
@@ -139,9 +106,9 @@ export default function ActivityLogsPage() {
       const matchesUser = userFilter === 'All' || log.user === userFilter;
       return matchesSearch && matchesAction && matchesEntity && matchesUser;
     });
-  }, [search, actionFilter, entityFilter, userFilter]);
+  }, [logs, search, actionFilter, entityFilter, userFilter]);
 
-  const totalPages = Math.ceil(filteredLogs.length / perPage);
+  const totalPages = Math.ceil(filteredLogs.length / perPage) || 1;
   const paginatedLogs = filteredLogs.slice((page - 1) * perPage, page * perPage);
 
   const formatTimestamp = (ts: string) => {
@@ -150,6 +117,27 @@ export default function ActivityLogsPage() {
       date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
       time: date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
     };
+  };
+
+  const handleExport = () => {
+    const rows = filteredLogs.map(l => ({
+      timestamp: l.timestamp,
+      user: l.user,
+      action: l.action,
+      entity: l.entity,
+      entityType: l.entityType,
+      details: l.details,
+      status: l.status,
+    }));
+    const header = Object.keys(rows[0] || { timestamp: '', user: '', action: '', entity: '', entityType: '', details: '', status: '' });
+    const csv = [header.join(','), ...rows.map(r => header.map(h => `"${String((r as Record<string, string>)[h] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `activity-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -162,23 +150,52 @@ export default function ActivityLogsPage() {
               <div className="p-2 bg-[#6366f1]/10 rounded-lg"><Activity size={22} className="text-[#6366f1]" /></div>
               Activity Logs
             </h1>
-            <p className="text-sm text-[#a1a1aa] mt-1">{filteredLogs.length} activities recorded</p>
+            <p className="text-sm text-[#a1a1aa] mt-1">
+              {isLoading ? 'Loading activity…' : `${filteredLogs.length} of ${total} activities`}
+              {isFetching && !isLoading && <span className="ml-2 text-[#52525b]">refreshing…</span>}
+            </p>
           </div>
-          <button className="flex items-center gap-2 px-4 py-2.5 bg-white/5 border border-white/10 text-[#a1a1aa] hover:text-[#fafafa] text-sm rounded-lg hover:bg-white/10 transition-colors">
-            <Download size={16} /> Export Logs
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => refetch()}
+              className="flex items-center gap-2 px-4 py-2.5 bg-white/5 border border-white/10 text-[#a1a1aa] hover:text-[#fafafa] text-sm rounded-lg hover:bg-white/10 transition-colors"
+            >
+              <Loader2 size={16} className={isFetching ? 'animate-spin' : ''} /> Refresh
+            </button>
+            <button
+              onClick={handleExport}
+              disabled={filteredLogs.length === 0}
+              className="flex items-center gap-2 px-4 py-2.5 bg-white/5 border border-white/10 text-[#a1a1aa] hover:text-[#fafafa] text-sm rounded-lg hover:bg-white/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Download size={16} /> Export Logs
+            </button>
+          </div>
         </motion.div>
+
+        {/* Error state */}
+        {isError && (
+          <motion.div variants={itemVariants} className="flex items-center gap-3 bg-red-500/10 border border-red-500/20 rounded-xl p-4">
+            <AlertTriangle size={18} className="text-red-400 shrink-0" />
+            <div>
+              <p className="text-sm text-red-400 font-medium">Couldn't load activity logs</p>
+              <p className="text-xs text-[#a1a1aa] mt-0.5">{error instanceof Error ? error.message : 'Please check your connection and try again.'}</p>
+            </div>
+            <button onClick={() => refetch()} className="ml-auto text-xs px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-[#fafafa] hover:bg-white/10">
+              Retry
+            </button>
+          </motion.div>
+        )}
 
         {/* Quick Stats */}
         <motion.div variants={itemVariants} className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Total Actions', value: mockLogs.length, color: '#6366f1' },
-            { label: 'AI Actions', value: mockLogs.filter(l => l.isAI).length, color: '#a78bfa' },
-            { label: 'User Actions', value: mockLogs.filter(l => !l.isAI).length, color: '#22c55e' },
-            { label: 'Failed', value: mockLogs.filter(l => l.status === 'Failed').length, color: '#ef4444' },
+            { label: 'Total Actions', value: total, color: '#6366f1' },
+            { label: 'AI Actions', value: logs.filter(l => l.isAI).length, color: '#a78bfa' },
+            { label: 'User Actions', value: logs.filter(l => !l.isAI).length, color: '#22c55e' },
+            { label: 'Failed', value: logs.filter(l => l.status === 'Failed').length, color: '#ef4444' },
           ].map(stat => (
             <div key={stat.label} className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl p-4">
-              <p className="text-2xl font-bold text-[#fafafa]">{stat.value}</p>
+              <p className="text-2xl font-bold text-[#fafafa]">{isLoading ? '—' : stat.value}</p>
               <p className="text-xs text-[#a1a1aa] mt-0.5">{stat.label}</p>
             </div>
           ))}
@@ -197,16 +214,25 @@ export default function ActivityLogsPage() {
           </div>
           <Dropdown value={userFilter} onChange={v => { setUserFilter(v); setPage(1); }} options={uniqueUsers} className="w-44" />
           <Dropdown value={actionFilter} onChange={v => { setActionFilter(v); setPage(1); }} options={actionTypes} className="w-36" />
-          <Dropdown value={entityFilter} onChange={v => { setEntityFilter(v); setPage(1); }} options={entityTypes} className="w-36" />
+          <Dropdown value={entityFilter} onChange={v => { setEntityFilter(v); setPage(1); }} options={entityTypes} className="w-44" />
         </motion.div>
 
         {/* Activity Table */}
         <motion.div variants={itemVariants} className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden">
-          {paginatedLogs.length === 0 ? (
+          {isLoading ? (
+            <div className="py-20 text-center">
+              <Loader2 size={32} className="mx-auto text-[#6366f1] mb-4 animate-spin" />
+              <p className="text-sm text-[#a1a1aa]">Loading activity logs…</p>
+            </div>
+          ) : paginatedLogs.length === 0 ? (
             <div className="py-20 text-center">
               <Activity size={40} className="mx-auto text-[#27272a] mb-4" />
-              <p className="text-sm text-[#a1a1aa]">No activities match your filters</p>
-              <p className="text-xs text-[#52525b] mt-1">Try adjusting your search or filter criteria</p>
+              <p className="text-sm text-[#a1a1aa]">
+                {logs.length === 0 ? 'No activity recorded yet' : 'No activities match your filters'}
+              </p>
+              <p className="text-xs text-[#52525b] mt-1">
+                {logs.length === 0 ? 'Actions will appear here as users create, update, or delete records' : 'Try adjusting your search or filter criteria'}
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">

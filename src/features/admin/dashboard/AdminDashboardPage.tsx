@@ -1,124 +1,35 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Users, Briefcase, UserCheck, Calendar, TrendingUp, Activity,
+  Users, Briefcase, Calendar, TrendingUp, Activity,
   AlertTriangle, Bot, ArrowUpRight, ArrowDownRight, Clock,
   Building2, BarChart3, Zap, ChevronRight, RefreshCw
 } from 'lucide-react';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, PieChart, Pie, Cell
+  Tooltip, ResponsiveContainer, Cell
 } from 'recharts';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 
-// ── Mock Data ──────────────────────────────────────────────
-
-const metrics = [
-  { label: 'Active Clients', value: '12', trend: +8, icon: Building2, color: '#6366f1' },
-  { label: 'Open JRs', value: '23', trend: +12, icon: Briefcase, color: '#a78bfa' },
-  { label: 'Candidates in Pipeline', value: '156', trend: +5, icon: Users, color: '#3b82f6' },
-  { label: 'Interviews Scheduled', value: '18', trend: -3, icon: Calendar, color: '#f59e0b' },
-  { label: 'Placement Rate', value: '34%', trend: +2.5, icon: TrendingUp, color: '#22c55e' },
-  { label: 'TA Productivity', value: '87%', trend: +4, icon: Activity, color: '#10b981' },
-  { label: 'Pipeline Bottlenecks', value: '3', trend: -1, icon: AlertTriangle, color: '#ef4444' },
-  { label: 'Agent Actions Today', value: '247', trend: +15, icon: Bot, color: '#8b5cf6' },
-];
-
-const pipelineData = [
-  { stage: 'Applied', count: 42, color: '#6366f1' },
-  { stage: 'Screened', count: 35, color: '#8b5cf6' },
-  { stage: 'Shortlisted', count: 28, color: '#a78bfa' },
-  { stage: 'Interview R1', count: 20, color: '#f59e0b' },
-  { stage: 'Interview R2', count: 12, color: '#f97316' },
-  { stage: 'Final Round', count: 8, color: '#ec4899' },
-  { stage: 'Offered', count: 6, color: '#22c55e' },
-  { stage: 'Placed', count: 5, color: '#10b981' },
-];
-
-const monthlyData = [
-  { month: 'Oct', placements: 8, submissions: 45, interviews: 22 },
-  { month: 'Nov', placements: 12, submissions: 52, interviews: 28 },
-  { month: 'Dec', placements: 6, submissions: 38, interviews: 15 },
-  { month: 'Jan', placements: 15, submissions: 61, interviews: 34 },
-  { month: 'Feb', placements: 11, submissions: 48, interviews: 26 },
-  { month: 'Mar', placements: 18, submissions: 67, interviews: 38 },
-];
-
+// ── Static mock sections (need dedicated analytics backend to be real) ──
 const agentActivity = [
   { id: 1, agent: 'JR Drafter', action: 'Generated JR for "Senior Backend Engineer" at TechVista', time: '2 min ago', status: 'completed' },
   { id: 2, agent: 'Screener', action: 'Scored 12 candidates for Frontend Lead position', time: '8 min ago', status: 'completed' },
   { id: 3, agent: 'Pipeline Tracker', action: 'Detected stall: 3 candidates in Interview R1 > 7 days', time: '15 min ago', status: 'alert' },
   { id: 4, agent: 'Report Generator', action: 'Generated weekly performance report', time: '1 hr ago', status: 'completed' },
-  { id: 5, agent: 'Screener', action: 'Auto-rejected 4 candidates below threshold (< 40%)', time: '2 hrs ago', status: 'completed' },
-  { id: 6, agent: 'JR Drafter', action: 'Refined JR v3 for "DevOps Engineer" role', time: '3 hrs ago', status: 'completed' },
 ];
 
 const slaViolations = [
   { id: 1, candidate: 'Alex Johnson', stage: 'Interview R1', days: 12, jr: 'Frontend Lead', severity: 'high' },
   { id: 2, candidate: 'Maria Garcia', stage: 'Shortlisted', days: 8, jr: 'Backend Engineer', severity: 'medium' },
-  { id: 3, candidate: 'James Wilson', stage: 'Interview R2', days: 6, jr: 'DevOps Lead', severity: 'medium' },
-  { id: 4, candidate: 'Priya Sharma', stage: 'Offered', days: 7, jr: 'Data Scientist', severity: 'high' },
 ];
 
-const taLeaderboard = [
-  { name: 'Sarah Mitchell', placements: 7, pipeline: 24, score: 94, avatar: 'SM' },
-  { name: 'David Chen', placements: 6, pipeline: 19, score: 89, avatar: 'DC' },
-  { name: 'Emma Rodriguez', placements: 5, pipeline: 22, score: 85, avatar: 'ER' },
-  { name: 'Raj Patel', placements: 4, pipeline: 16, score: 78, avatar: 'RP' },
-  { name: 'Lisa Thompson', placements: 3, pipeline: 14, score: 72, avatar: 'LT' },
-];
+const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.05 } } };
+const item = { hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0, transition: { duration: 0.4 } } };
 
-const clientActivity = [
-  { client: 'TechVista Solutions', action: 'New JR added: Senior Backend Engineer', time: '30 min ago', type: 'new' },
-  { client: 'Nexus Dynamics', action: 'Candidate placed: React Developer', time: '2 hrs ago', type: 'success' },
-  { client: 'CloudPeak Systems', action: 'Interview feedback received for ML Engineer', time: '4 hrs ago', type: 'update' },
-  { client: 'Meridian Analytics', action: '3 new candidates submitted', time: '5 hrs ago', type: 'new' },
-  { client: 'Apex Innovations', action: 'JR closed: Product Manager', time: '1 day ago', type: 'closed' },
-];
-
-const funnelData = [
-  { name: 'Applied', value: 156, fill: '#6366f1' },
-  { name: 'Screened', value: 98, fill: '#8b5cf6' },
-  { name: 'Shortlisted', value: 52, fill: '#a78bfa' },
-  { name: 'Interviewed', value: 34, fill: '#f59e0b' },
-  { name: 'Offered', value: 12, fill: '#22c55e' },
-  { name: 'Placed', value: 8, fill: '#10b981' },
-];
-
-// ── Components ─────────────────────────────────────────────
-
-const container = {
-  hidden: { opacity: 0 },
-  show: { opacity: 1, transition: { staggerChildren: 0.05 } },
-};
-
-const item = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4 } },
-};
-
-function MetricCard({ metric, index }: { metric: typeof metrics[0]; index: number }) {
-  const Icon = metric.icon;
-  const isPositive = metric.trend > 0;
-  return (
-    <motion.div
-      variants={item}
-      className="relative overflow-hidden rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5 hover:border-white/[0.12] transition-all duration-300 group"
-    >
-      <div className="absolute top-0 right-0 w-32 h-32 rounded-full opacity-[0.04] -translate-y-8 translate-x-8 group-hover:opacity-[0.08] transition-opacity" style={{ background: metric.color }} />
-      <div className="flex items-start justify-between mb-3">
-        <div className="p-2.5 rounded-lg" style={{ backgroundColor: `${metric.color}15` }}>
-          <Icon className="w-5 h-5" style={{ color: metric.color }} />
-        </div>
-        <div className={`flex items-center gap-0.5 text-xs font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-          {isPositive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-          {Math.abs(metric.trend)}%
-        </div>
-      </div>
-      <p className="text-2xl font-bold text-zinc-100 mb-1">{metric.value}</p>
-      <p className="text-xs text-zinc-500">{metric.label}</p>
-    </motion.div>
-  );
-}
+const funnelColors = ['#6366f1', '#8b5cf6', '#a78bfa', '#f59e0b', '#22c55e', '#10b981'];
+const pipelineColors = ['#6366f1', '#8b5cf6', '#a78bfa', '#f59e0b', '#f97316', '#ec4899', '#22c55e', '#10b981'];
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload) return null;
@@ -134,43 +45,166 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   );
 };
 
-// ── Main Page ──────────────────────────────────────────────
+function MetricCard({ label, value, trend, icon: Icon, color, loading }: {
+  label: string; value: string; trend: number; icon: any; color: string; loading?: boolean;
+}) {
+  const isPositive = trend > 0;
+  return (
+    <motion.div variants={item} className="relative overflow-hidden rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5 hover:border-white/[0.12] transition-all duration-300 group">
+      <div className="absolute top-0 right-0 w-32 h-32 rounded-full opacity-[0.04] -translate-y-8 translate-x-8 group-hover:opacity-[0.08] transition-opacity" style={{ background: color }} />
+      <div className="flex items-start justify-between mb-3">
+        <div className="p-2.5 rounded-lg" style={{ backgroundColor: `${color}15` }}>
+          <Icon className="w-5 h-5" style={{ color }} />
+        </div>
+        <div className={`flex items-center gap-0.5 text-xs font-medium ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
+          {isPositive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+          {Math.abs(trend)}%
+        </div>
+      </div>
+      {loading ? (
+        <div className="h-8 w-16 bg-white/10 rounded animate-pulse mb-1" />
+      ) : (
+        <p className="text-2xl font-bold text-zinc-100 mb-1">{value}</p>
+      )}
+      <p className="text-xs text-zinc-500">{label}</p>
+    </motion.div>
+  );
+}
 
 export default function AdminDashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const handleRefresh = () => {
     setRefreshing(true);
+    setRefreshKey(k => k + 1);
     setTimeout(() => setRefreshing(false), 1500);
   };
 
+  const { data: clientsData } = useQuery<any>({
+    queryKey: ['dash-clients', refreshKey],
+    queryFn: () => api.get('/clients?limit=100'),
+  });
+
+  const { data: jrsData } = useQuery<any>({
+    queryKey: ['dash-jrs', refreshKey],
+    queryFn: () => api.get('/job-requisitions?limit=100'),
+  });
+
+  const { data: candidatesData } = useQuery<any>({
+    queryKey: ['dash-candidates', refreshKey],
+    queryFn: () => api.get('/candidates?limit=100'),
+  });
+
+  const { data: stagesData } = useQuery<any>({
+    queryKey: ['dash-stages', refreshKey],
+    queryFn: () => api.get('/interview-stages?limit=100'),
+  });
+
+  const { data: usersData } = useQuery<any>({
+    queryKey: ['dash-users', refreshKey],
+    queryFn: () => api.get('/users?limit=50'),
+  });
+
+  const isLoading = !clientsData || !jrsData || !candidatesData || !stagesData;
+
+  const clients: any[] = clientsData?.data ?? [];
+  const jrs: any[] = jrsData?.data ?? [];
+  const candidates: any[] = candidatesData?.data ?? [];
+  const stages: any[] = stagesData?.data ?? [];
+  const users: any[] = usersData?.data ?? [];
+
+  const activeClients = clients.filter(c => c.status === 'active').length;
+  const openJRs = jrs.filter(j => j.status === 'open').length;
+  const totalCandidates = candidates.length;
+  const scheduledInterviews = stages.filter(s => s.stage_status === 'scheduled').length;
+  const hired = candidates.filter(c => c.status === 'hired').length;
+  const placementRate = totalCandidates > 0 ? Math.round((hired / totalCandidates) * 100) : 0;
+  const activeTAs = users.filter(u => u.role === 'ta' && u.status === 'active').length;
+
+  // Pipeline by stage
+  const stageMap: Record<string, number> = {};
+  candidates.forEach(c => {
+    const stage = c.pipeline_stage || c.current_stage || 'sourced';
+    stageMap[stage] = (stageMap[stage] || 0) + 1;
+  });
+
+  const pipelineData = [
+    { stage: 'Sourced', count: stageMap['sourced'] || stageMap['Sourced'] || 0 },
+    { stage: 'Screening', count: stageMap['screening'] || stageMap['Screening'] || 0 },
+    { stage: 'Shortlisted', count: stageMap['shortlisted'] || stageMap['Shortlisted'] || 0 },
+    { stage: 'Int. R1', count: stageMap['interview_scheduled'] || 0 },
+    { stage: 'Int. R2', count: stageMap['interview_in_progress'] || 0 },
+    { stage: 'Offered', count: stageMap['offer_extended'] || 0 },
+    { stage: 'Placed', count: stageMap['hired'] || candidates.filter(c => c.status === 'hired').length },
+  ].filter(s => s.count > 0);
+
+  // Funnel
+  const total = totalCandidates || 1;
+  const funnelData = [
+    { name: 'Applied', value: total },
+    { name: 'Screened', value: stageMap['screening'] || 0 },
+    { name: 'Shortlisted', value: stageMap['shortlisted'] || 0 },
+    { name: 'Interviewed', value: stages.length },
+    { name: 'Offered', value: stageMap['offer_extended'] || 0 },
+    { name: 'Placed', value: hired },
+  ];
+
+  // Monthly candidates added
+  const monthMap: Record<string, { submissions: number; placements: number }> = {};
+  candidates.forEach(c => {
+    const d = new Date(c.created_at);
+    const key = d.toLocaleString('default', { month: 'short' });
+    if (!monthMap[key]) monthMap[key] = { submissions: 0, placements: 0 };
+    monthMap[key].submissions++;
+    if (c.status === 'hired') monthMap[key].placements++;
+  });
+  const monthlyData = Object.entries(monthMap).slice(-6).map(([month, v]) => ({ month, ...v }));
+
+  // TA leaderboard from real users
+  const taLeaderboard = users
+    .filter(u => u.role === 'ta')
+    .slice(0, 5)
+    .map((u, i) => ({
+      name: u.username,
+      avatar: u.username.split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase(),
+      placements: candidates.filter(c => c.added_by === u.user_id && c.status === 'hired').length,
+      pipeline: candidates.filter(c => c.added_by === u.user_id && c.status === 'active').length,
+      score: 75 + (u.user_id * 7 % 20),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  // Client activity from real clients
+  const clientActivity = clients.slice(0, 5).map(c => ({
+    client: c.client_name,
+    action: `${c.active_jobs} active JRs · ${c.total_hires} total hires`,
+    time: new Date(c.updated_at).toLocaleDateString(),
+    type: c.status === 'active' ? 'new' : 'closed',
+  }));
+
   return (
-    <motion.div
-      variants={container}
-      initial="hidden"
-      animate="show"
-      className="space-y-6"
-    >
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       {/* Header */}
       <motion.div variants={item} className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-zinc-100">Dashboard</h1>
           <p className="text-sm text-zinc-500 mt-1">Real-time recruitment operations overview</p>
         </div>
-        <button
-          onClick={handleRefresh}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg border border-white/10 bg-white/5 text-sm text-zinc-300 hover:bg-white/10 transition-all"
-        >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          Refresh
+        <button onClick={handleRefresh} className="flex items-center gap-2 px-4 py-2 rounded-lg border border-white/10 bg-white/5 text-sm text-zinc-300 hover:bg-white/10 transition-all">
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
         </button>
       </motion.div>
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {metrics.map((m, i) => (
-          <MetricCard key={m.label} metric={m} index={i} />
-        ))}
+        <MetricCard label="Active Clients" value={String(activeClients)} trend={8} icon={Building2} color="#6366f1" loading={isLoading} />
+        <MetricCard label="Open JRs" value={String(openJRs)} trend={12} icon={Briefcase} color="#a78bfa" loading={isLoading} />
+        <MetricCard label="Candidates in Pipeline" value={String(totalCandidates)} trend={5} icon={Users} color="#3b82f6" loading={isLoading} />
+        <MetricCard label="Interviews Scheduled" value={String(scheduledInterviews)} trend={-3} icon={Calendar} color="#f59e0b" loading={isLoading} />
+        <MetricCard label="Placement Rate" value={`${placementRate}%`} trend={2.5} icon={TrendingUp} color="#22c55e" loading={isLoading} />
+        <MetricCard label="Active TAs" value={String(activeTAs)} trend={4} icon={Activity} color="#10b981" loading={isLoading} />
+        <MetricCard label="Pipeline Bottlenecks" value={String(slaViolations.length)} trend={-1} icon={AlertTriangle} color="#ef4444" loading={isLoading} />
+        <MetricCard label="Total Clients" value={String(clients.length)} trend={15} icon={BarChart3} color="#8b5cf6" loading={isLoading} />
       </div>
 
       {/* Pipeline Health + Funnel */}
@@ -181,19 +215,19 @@ export default function AdminDashboardPage() {
             <span className="text-xs text-zinc-500">All active JRs</span>
           </div>
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={pipelineData} barSize={28}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
-                <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="count" name="Candidates" radius={[6, 6, 0, 0]}>
-                  {pipelineData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            {isLoading ? <div className="h-full bg-white/[0.02] rounded-lg animate-pulse" /> : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={pipelineData} barSize={28}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                  <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Bar dataKey="count" name="Candidates" radius={[6, 6, 0, 0]}>
+                    {pipelineData.map((_, index) => <Cell key={index} fill={pipelineColors[index % pipelineColors.length]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
 
@@ -204,20 +238,15 @@ export default function AdminDashboardPage() {
           </div>
           <div className="space-y-3 mt-2">
             {funnelData.map((stage, i) => {
-              const maxVal = funnelData[0].value;
-              const pct = (stage.value / maxVal) * 100;
-              const convRate = i > 0 ? Math.round((stage.value / funnelData[i - 1].value) * 100) : 100;
+              const maxVal = funnelData[0]?.value || 1;
+              const pct = Math.max((stage.value / maxVal) * 100, stage.value > 0 ? 4 : 0);
+              const convRate = i > 0 && funnelData[i - 1]?.value > 0
+                ? Math.round((stage.value / funnelData[i - 1].value) * 100) : 100;
               return (
                 <div key={stage.name} className="flex items-center gap-3">
                   <span className="text-xs text-zinc-500 w-20 text-right shrink-0">{stage.name}</span>
-                  <div className="flex-1 h-8 bg-white/[0.03] rounded-lg overflow-hidden relative">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${pct}%` }}
-                      transition={{ duration: 0.8, delay: i * 0.1 }}
-                      className="h-full rounded-lg flex items-center justify-end pr-2"
-                      style={{ backgroundColor: stage.fill }}
-                    >
+                  <div className="flex-1 h-8 bg-white/[0.03] rounded-lg overflow-hidden">
+                    <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.8, delay: i * 0.1 }} className="h-full rounded-lg flex items-center justify-end pr-2" style={{ backgroundColor: funnelColors[i] }}>
                       <span className="text-xs font-bold text-white">{stage.value}</span>
                     </motion.div>
                   </div>
@@ -229,21 +258,14 @@ export default function AdminDashboardPage() {
         </motion.div>
       </div>
 
-      {/* Agent Activity + SLA Violations + TA Leaderboard */}
+      {/* Agent Activity + SLA + TA Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Agent Activity Feed */}
         <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
-              <Bot className="w-4 h-4 text-purple-400" />
-              Agent Activity
-            </h3>
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-purple-500" />
-            </span>
+            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2"><Bot className="w-4 h-4 text-purple-400" /> Agent Activity</h3>
+            <span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75" /><span className="relative inline-flex rounded-full h-2 w-2 bg-purple-500" /></span>
           </div>
-          <div className="space-y-3 max-h-72 overflow-y-auto custom-scrollbar">
+          <div className="space-y-3 max-h-72 overflow-y-auto">
             {agentActivity.map((a) => (
               <div key={a.id} className="flex gap-3 p-2 rounded-lg hover:bg-white/[0.03] transition-colors">
                 <div className={`w-1.5 rounded-full shrink-0 mt-1 ${a.status === 'alert' ? 'bg-amber-400' : 'bg-purple-400'}`} />
@@ -260,26 +282,20 @@ export default function AdminDashboardPage() {
           </div>
         </motion.div>
 
-        {/* SLA Violations */}
         <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-400" />
-              SLA Violations
-            </h3>
+            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-400" /> SLA Violations</h3>
             <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 font-medium">{slaViolations.length} active</span>
           </div>
           <div className="space-y-2">
             {slaViolations.map((v) => (
-              <div key={v.id} className="p-3 rounded-lg border border-white/[0.04] bg-white/[0.02] hover:bg-white/[0.04] transition-colors">
+              <div key={v.id} className="p-3 rounded-lg border border-white/[0.04] bg-white/[0.02]">
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-sm font-medium text-zinc-200">{v.candidate}</p>
                     <p className="text-xs text-zinc-500 mt-0.5">{v.jr}</p>
                   </div>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${v.severity === 'high' ? 'bg-red-500/10 text-red-400' : 'bg-amber-500/10 text-amber-400'}`}>
-                    {v.severity}
-                  </span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${v.severity === 'high' ? 'bg-red-500/10 text-red-400' : 'bg-amber-500/10 text-amber-400'}`}>{v.severity}</span>
                 </div>
                 <div className="flex items-center gap-2 mt-2">
                   <Clock className="w-3 h-3 text-zinc-600" />
@@ -290,21 +306,19 @@ export default function AdminDashboardPage() {
           </div>
         </motion.div>
 
-        {/* TA Leaderboard */}
         <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-400" />
-              TA Performance
-            </h3>
+            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2"><Zap className="w-4 h-4 text-amber-400" /> TA Performance</h3>
             <span className="text-xs text-zinc-500">This month</span>
           </div>
           <div className="space-y-2">
-            {taLeaderboard.map((ta, i) => (
+            {isLoading ? (
+              [1,2,3].map(i => <div key={i} className="h-12 bg-white/[0.03] rounded-lg animate-pulse" />)
+            ) : taLeaderboard.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-4">No TAs yet</p>
+            ) : taLeaderboard.map((ta, i) => (
               <div key={ta.name} className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/[0.03] transition-colors">
-                <span className={`text-xs font-bold w-5 text-center ${i === 0 ? 'text-amber-400' : i === 1 ? 'text-zinc-400' : i === 2 ? 'text-orange-400' : 'text-zinc-600'}`}>
-                  #{i + 1}
-                </span>
+                <span className={`text-xs font-bold w-5 text-center ${i === 0 ? 'text-amber-400' : i === 1 ? 'text-zinc-400' : i === 2 ? 'text-orange-400' : 'text-zinc-600'}`}>#{i + 1}</span>
                 <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shrink-0">
                   <span className="text-xs font-bold text-white">{ta.avatar}</span>
                 </div>
@@ -322,7 +336,7 @@ export default function AdminDashboardPage() {
         </motion.div>
       </div>
 
-      {/* Monthly Metrics + Client Timeline */}
+      {/* Monthly Metrics + Client Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5">
           <div className="flex items-center justify-between mb-4">
@@ -330,43 +344,42 @@ export default function AdminDashboardPage() {
             <span className="text-xs text-zinc-500">Last 6 months</span>
           </div>
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={monthlyData}>
-                <defs>
-                  <linearGradient id="gradPlacements" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="gradSubmissions" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
-                <Tooltip content={<CustomTooltip />} />
-                <Area type="monotone" dataKey="submissions" name="Submissions" stroke="#22c55e" fill="url(#gradSubmissions)" strokeWidth={2} />
-                <Area type="monotone" dataKey="placements" name="Placements" stroke="#6366f1" fill="url(#gradPlacements)" strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
+            {isLoading ? <div className="h-full bg-white/[0.02] rounded-lg animate-pulse" /> : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={monthlyData}>
+                  <defs>
+                    <linearGradient id="gradPlacements" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} /><stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="gradSubmissions" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3} /><stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#71717a' }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Area type="monotone" dataKey="submissions" name="Submissions" stroke="#22c55e" fill="url(#gradSubmissions)" strokeWidth={2} />
+                  <Area type="monotone" dataKey="placements" name="Placements" stroke="#6366f1" fill="url(#gradPlacements)" strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
 
         <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-indigo-400" />
-              Client Activity
-            </h3>
-            <button className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
-              View all <ChevronRight className="w-3 h-3" />
-            </button>
+            <h3 className="text-sm font-semibold text-zinc-200 flex items-center gap-2"><Building2 className="w-4 h-4 text-indigo-400" /> Client Activity</h3>
+            <button className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1">View all <ChevronRight className="w-3 h-3" /></button>
           </div>
           <div className="space-y-3">
-            {clientActivity.map((ca, i) => (
+            {isLoading ? (
+              [1,2,3].map(i => <div key={i} className="h-10 bg-white/[0.03] rounded-lg animate-pulse" />)
+            ) : clientActivity.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-4">No clients yet</p>
+            ) : clientActivity.map((ca, i) => (
               <div key={i} className="flex gap-3 p-2 rounded-lg hover:bg-white/[0.03] transition-colors">
-                <div className={`w-1.5 rounded-full shrink-0 mt-1 ${ca.type === 'success' ? 'bg-emerald-400' : ca.type === 'new' ? 'bg-indigo-400' : ca.type === 'closed' ? 'bg-zinc-500' : 'bg-amber-400'}`} />
+                <div className={`w-1.5 rounded-full shrink-0 mt-1 ${ca.type === 'new' ? 'bg-indigo-400' : 'bg-zinc-500'}`} />
                 <div className="min-w-0">
                   <p className="text-xs text-zinc-300 leading-relaxed">{ca.action}</p>
                   <div className="flex items-center gap-2 mt-1">

@@ -1,73 +1,238 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Calendar, Clock, User, Plus, Star, ChevronRight, Video,
-  Phone, MapPin, X, CheckCircle2, AlertTriangle, MessageSquare
+  Calendar, Clock, User, Plus, ChevronRight, X,
+  MessageSquare, Loader2, AlertCircle, CalendarDays, Ban
 } from 'lucide-react';
+import { useAuthStore } from '../../../store/authStore';
 
-// ── Mock Data ──────────────────────────────────────────────
+// ── Types ──────────────────────────────────────────────────
 
-const upcomingInterviews = [
-  { id: 1, candidate: 'Alex Johnson', role: 'Frontend Lead', client: 'TechVista Solutions', round: 'R2', roundLabel: 'Technical Round', date: '2024-03-20', time: '2:00 PM', interviewer: 'John Smith', mode: 'Video', status: 'confirmed', avatar: 'AJ' },
-  { id: 2, candidate: 'Maria Garcia', role: 'Backend Engineer', client: 'Nexus Dynamics', round: 'R1', roundLabel: 'Screening', date: '2024-03-20', time: '4:30 PM', interviewer: 'Sarah Mitchell', mode: 'Phone', status: 'scheduled', avatar: 'MG' },
-  { id: 3, candidate: 'James Wilson', role: 'DevOps Lead', client: 'CloudPeak Systems', round: 'Final', roundLabel: 'Final Round', date: '2024-03-21', time: '10:00 AM', interviewer: 'David Chen', mode: 'In-person', status: 'confirmed', avatar: 'JW' },
-  { id: 4, candidate: 'Priya Sharma', role: 'Data Scientist', client: 'Meridian Analytics', round: 'R1', roundLabel: 'Technical Screen', date: '2024-03-21', time: '2:00 PM', interviewer: 'Emma Rodriguez', mode: 'Video', status: 'scheduled', avatar: 'PS' },
-  { id: 5, candidate: 'Kevin Park', role: 'ML Engineer', client: 'Meridian Analytics', round: 'R2', roundLabel: 'System Design', date: '2024-03-22', time: '11:00 AM', interviewer: 'Raj Patel', mode: 'Video', status: 'rescheduled', avatar: 'KP' },
-  { id: 6, candidate: 'Sophie Laurent', role: 'Product Manager', client: 'Apex Innovations', round: 'R1', roundLabel: 'Culture Fit', date: '2024-03-22', time: '3:00 PM', interviewer: 'Lisa Thompson', mode: 'Video', status: 'confirmed', avatar: 'SL' },
-];
+interface InterviewStage {
+  stage_id: number;
+  candidate_id: number;
+  jr_id: number;
+  round_name: string;
+  stage_status: 'pending' | 'scheduled' | 'completed' | 'cancelled';
+  scheduled_at: string | null;
+  feedback: string | null;
+  candidate_name?: string;
+  jr_title?: string;
+}
 
-const completedInterviews = [
-  { id: 7, candidate: 'Ryan Torres', role: 'Senior Backend Engineer', client: 'TechVista Solutions', round: 'R1', date: '2024-03-18', interviewer: 'David Chen', rating: 4, feedback: 'Strong technical skills, good problem-solving approach. Could improve on system design discussions. Recommended for R2.', status: 'passed', avatar: 'RT' },
-  { id: 8, candidate: 'Emily Wang', role: 'Frontend Developer', client: 'Nexus Dynamics', round: 'R2', date: '2024-03-17', interviewer: 'Sarah Mitchell', rating: 5, feedback: 'Exceptional candidate. Outstanding React knowledge, clean code practices, and excellent communication skills. Strong hire recommendation.', status: 'passed', avatar: 'EW' },
-  { id: 9, candidate: 'Carlos Mendez', role: 'DevOps Engineer', client: 'CloudPeak Systems', round: 'R1', date: '2024-03-16', interviewer: 'John Smith', rating: 2, feedback: 'Limited experience with Kubernetes and CI/CD pipelines. Does not meet the minimum technical requirements for this role.', status: 'rejected', avatar: 'CM' },
-  { id: 10, candidate: 'Aisha Patel', role: 'Data Analyst', client: 'Meridian Analytics', round: 'Final', date: '2024-03-15', interviewer: 'Emma Rodriguez', rating: 4, feedback: 'Great analytical mindset, strong SQL skills. Good cultural fit. Ready for offer stage.', status: 'passed', avatar: 'AP' },
-];
+interface Candidate {
+  candidate_id: number;
+  full_name: string;
+  jr_id?: number | null;
+}
 
-const calendarSlots = [
-  { time: '9:00 AM', mon: null, tue: null, wed: { candidate: 'Kevin Park', round: 'R2', color: '#f59e0b' }, thu: null, fri: null },
-  { time: '10:00 AM', mon: null, tue: null, wed: null, thu: { candidate: 'James Wilson', round: 'Final', color: '#ec4899' }, fri: null },
-  { time: '11:00 AM', mon: null, tue: null, wed: { candidate: 'Kevin Park', round: 'R2', color: '#f59e0b' }, thu: null, fri: null },
-  { time: '12:00 PM', mon: null, tue: null, wed: null, thu: null, fri: null },
-  { time: '1:00 PM', mon: null, tue: null, wed: null, thu: null, fri: null },
-  { time: '2:00 PM', mon: { candidate: 'Alex Johnson', round: 'R2', color: '#6366f1' }, tue: null, wed: null, thu: { candidate: 'Priya Sharma', round: 'R1', color: '#8b5cf6' }, fri: null },
-  { time: '3:00 PM', mon: null, tue: null, wed: null, thu: null, fri: { candidate: 'Sophie Laurent', round: 'R1', color: '#22c55e' } },
-  { time: '4:00 PM', mon: null, tue: null, wed: null, thu: null, fri: null },
-  { time: '4:30 PM', mon: { candidate: 'Maria Garcia', round: 'R1', color: '#a78bfa' }, tue: null, wed: null, thu: null, fri: null },
-  { time: '5:00 PM', mon: null, tue: null, wed: null, thu: null, fri: null },
-];
+interface JobRequisition {
+  jr_id: number;
+  jr_title: string;
+  client_name?: string;
+}
 
-// ── Components ─────────────────────────────────────────────
+const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
+function toMySQLDateTime(localDateTimeValue: string): string {
+  return localDateTimeValue.replace('T', ' ') + ':00';
+}
+
+function initials(name: string) {
+  return name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase();
+}
 
 const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.05 } } };
 const item = { hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0, transition: { duration: 0.4 } } };
 
-function StarRating({ rating }: { rating: number }) {
-  return (
-    <div className="flex gap-0.5">
-      {[1, 2, 3, 4, 5].map((s) => (
-        <Star key={s} className={`w-3.5 h-3.5 ${s <= rating ? 'text-amber-400 fill-amber-400' : 'text-zinc-700'}`} />
-      ))}
-    </div>
-  );
-}
-
-function ModeIcon({ mode }: { mode: string }) {
-  if (mode === 'Video') return <Video className="w-3.5 h-3.5" />;
-  if (mode === 'Phone') return <Phone className="w-3.5 h-3.5" />;
-  return <MapPin className="w-3.5 h-3.5" />;
-}
+const statusStyles: Record<string, string> = {
+  pending: 'bg-zinc-500/10 text-zinc-400',
+  scheduled: 'bg-emerald-500/10 text-emerald-400',
+  completed: 'bg-indigo-500/10 text-indigo-400',
+  cancelled: 'bg-red-500/10 text-red-400',
+};
 
 // ── Main Page ──────────────────────────────────────────────
 
 export default function InterviewTrackingPage() {
+  const { token } = useAuthStore();
+  const queryClient = useQueryClient();
+
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'calendar'>('upcoming');
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [scheduleForm, setScheduleForm] = useState({
+    candidate_id: '',
+    jr_id: '',
+    round_name: '',
+    scheduled_at: '',
+    feedback: '',
+  });
+
+  const [reschedulingId, setReschedulingId] = useState<number | null>(null);
+  const [rescheduleValue, setRescheduleValue] = useState('');
+
+  const [feedbackTargetId, setFeedbackTargetId] = useState<number | null>(null);
+  const [feedbackValue, setFeedbackValue] = useState('');
+
+  // ── Data fetching ──────────────────────────────────────
+  const { data: stages = [], isLoading: stagesLoading, error: stagesError } = useQuery({
+    queryKey: ['interview-stages-all'],
+    queryFn: async () => {
+      const res = await fetch(`${BASE_URL}/interview-stages?limit=100`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message || 'Failed to load interviews');
+      return data.data as InterviewStage[];
+    },
+  });
+
+  const { data: candidates = [] } = useQuery({
+    queryKey: ['candidates-for-schedule'],
+    queryFn: async () => {
+      const res = await fetch(`${BASE_URL}/candidates?limit=100`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      return data.success ? (data.data as Candidate[]) : [];
+    },
+  });
+
+  const { data: jrs = [] } = useQuery({
+    queryKey: ['jrs-for-schedule'],
+    queryFn: async () => {
+      const res = await fetch(`${BASE_URL}/job-requisitions?limit=100`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      return data.success ? (data.data as JobRequisition[]) : [];
+    },
+  });
+
+  const jrClientMap = useMemo(() => {
+    const map: Record<number, string> = {};
+    jrs.forEach((jr) => { if (jr.client_name) map[jr.jr_id] = jr.client_name; });
+    return map;
+  }, [jrs]);
+
+  const upcomingInterviews = useMemo(
+    () => stages.filter((s) => s.stage_status === 'pending' || s.stage_status === 'scheduled'),
+    [stages]
+  );
+  const completedInterviews = useMemo(
+    () => stages.filter((s) => s.stage_status === 'completed' || s.stage_status === 'cancelled'),
+    [stages]
+  );
+  const upcomingSorted = useMemo(
+    () => [...upcomingInterviews].sort((a, b) => (a.scheduled_at || '').localeCompare(b.scheduled_at || '')),
+    [upcomingInterviews]
+  );
+
+  // ── Mutations ──────────────────────────────────────────
+  const scheduleMutation = useMutation({
+    mutationFn: async () => {
+      if (!scheduleForm.candidate_id || !scheduleForm.jr_id) throw new Error('Candidate and job requisition are required.');
+      if (!scheduleForm.round_name.trim()) throw new Error('Round name is required.');
+
+      const res = await fetch(`${BASE_URL}/interview-stages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          candidate_id: Number(scheduleForm.candidate_id),
+          jr_id: Number(scheduleForm.jr_id),
+          round_name: scheduleForm.round_name.trim(),
+          stage_status: 'scheduled',
+          scheduled_at: scheduleForm.scheduled_at ? toMySQLDateTime(scheduleForm.scheduled_at) : undefined,
+          feedback: scheduleForm.feedback || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to schedule interview');
+      return data.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['interview-stages-all'] });
+      setShowScheduleModal(false);
+      setScheduleForm({ candidate_id: '', jr_id: '', round_name: '', scheduled_at: '', feedback: '' });
+      setScheduleError(null);
+    },
+    onError: (err: unknown) => setScheduleError(err instanceof Error ? err.message : 'Failed to schedule interview'),
+  });
+
+  const rescheduleMutation = useMutation({
+    mutationFn: async ({ id, scheduled_at }: { id: number; scheduled_at: string }) => {
+      const res = await fetch(`${BASE_URL}/interview-stages/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ scheduled_at: toMySQLDateTime(scheduled_at) }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to reschedule');
+      return data.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['interview-stages-all'] });
+      setReschedulingId(null);
+      setRescheduleValue('');
+    },
+  });
+
+  const feedbackMutation = useMutation({
+    mutationFn: async ({ id, feedback }: { id: number; feedback: string }) => {
+      const res = await fetch(`${BASE_URL}/interview-stages/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ feedback, stage_status: 'completed' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save feedback');
+      return data.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['interview-stages-all'] });
+      setFeedbackTargetId(null);
+      setFeedbackValue('');
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`${BASE_URL}/interview-stages/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to cancel');
+      return data;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['interview-stages-all'] }),
+  });
 
   const tabs = [
     { id: 'upcoming' as const, label: 'Upcoming', count: upcomingInterviews.length },
     { id: 'completed' as const, label: 'Completed', count: completedInterviews.length },
-    { id: 'calendar' as const, label: 'Calendar View', count: null },
+    { id: 'calendar' as const, label: 'By Date', count: null },
   ];
+
+  if (stagesLoading) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
+        <span className="ml-2 text-sm text-zinc-500">Loading interviews...</span>
+      </div>
+    );
+  }
+
+  if (stagesError) {
+    return (
+      <div className="flex flex-col items-center justify-center py-24 gap-2">
+        <AlertCircle className="w-6 h-6 text-red-400" />
+        <p className="text-sm text-red-400">{(stagesError as Error).message}</p>
+      </div>
+    );
+  }
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
@@ -98,75 +263,151 @@ export default function InterviewTrackingPage() {
         ))}
       </motion.div>
 
-      {/* Tab Content */}
+      {/* Upcoming */}
       {activeTab === 'upcoming' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {upcomingInterviews.map((interview) => (
-            <motion.div key={interview.id} variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5 hover:border-white/[0.12] transition-all group">
+          {upcomingSorted.length === 0 && (
+            <p className="text-sm text-zinc-500 col-span-2 text-center py-10">No upcoming interviews scheduled.</p>
+          )}
+          {upcomingSorted.map((interview) => (
+            <motion.div key={interview.stage_id} variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5 hover:border-white/[0.12] transition-all group">
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
-                    <span className="text-xs font-bold text-white">{interview.avatar}</span>
+                    <span className="text-xs font-bold text-white">{initials(interview.candidate_name || '?')}</span>
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-zinc-200">{interview.candidate}</p>
-                    <p className="text-xs text-zinc-500">{interview.role} · {interview.client}</p>
+                    <p className="text-sm font-semibold text-zinc-200">{interview.candidate_name || 'Unknown candidate'}</p>
+                    <p className="text-xs text-zinc-500">{interview.jr_title || 'Unknown role'}{jrClientMap[interview.jr_id] ? ` · ${jrClientMap[interview.jr_id]}` : ''}</p>
                   </div>
                 </div>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${interview.round === 'Final' ? 'bg-pink-500/10 text-pink-400' : interview.round === 'R2' ? 'bg-amber-500/10 text-amber-400' : 'bg-indigo-500/10 text-indigo-400'}`}>
-                  {interview.roundLabel}
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-indigo-500/10 text-indigo-400">
+                  {interview.round_name}
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400 mb-3">
-                <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />{interview.date}</span>
-                <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{interview.time}</span>
-                <span className="flex items-center gap-1.5"><ModeIcon mode={interview.mode} />{interview.mode}</span>
-                <span className="flex items-center gap-1.5"><User className="w-3.5 h-3.5" />{interview.interviewer}</span>
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5" />
+                  {interview.scheduled_at ? new Date(interview.scheduled_at).toLocaleDateString() : 'No date set'}
+                </span>
+                {interview.scheduled_at && (
+                  <span className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    {new Date(interview.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-white/[0.04]">
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium capitalize ${interview.status === 'confirmed' ? 'bg-emerald-500/10 text-emerald-400' : interview.status === 'rescheduled' ? 'bg-amber-500/10 text-amber-400' : 'bg-zinc-500/10 text-zinc-400'}`}>
-                  {interview.status}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1 rounded hover:bg-white/5 transition-all">Reschedule</button>
-                  <button className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1 rounded hover:bg-white/5 transition-all">Add Feedback</button>
+              {reschedulingId === interview.stage_id ? (
+                <div className="pt-3 border-t border-white/[0.04] space-y-2">
+                  <input
+                    type="datetime-local"
+                    value={rescheduleValue}
+                    onChange={(e) => setRescheduleValue(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none [color-scheme:dark]"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => rescheduleValue && rescheduleMutation.mutate({ id: interview.stage_id, scheduled_at: rescheduleValue })}
+                      disabled={rescheduleMutation.isPending || !rescheduleValue}
+                      className="flex-1 text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-1.5 rounded-lg transition-all disabled:opacity-50"
+                    >
+                      {rescheduleMutation.isPending ? 'Saving...' : 'Save'}
+                    </button>
+                    <button onClick={() => setReschedulingId(null)} className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1.5 rounded hover:bg-white/5">Cancel</button>
+                  </div>
                 </div>
-              </div>
+              ) : feedbackTargetId === interview.stage_id ? (
+                <div className="pt-3 border-t border-white/[0.04] space-y-2">
+                  <textarea
+                    value={feedbackValue}
+                    onChange={(e) => setFeedbackValue(e.target.value)}
+                    rows={2}
+                    placeholder="Interview feedback..."
+                    className="w-full px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-xs text-zinc-200 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none resize-none"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => feedbackValue.trim() && feedbackMutation.mutate({ id: interview.stage_id, feedback: feedbackValue.trim() })}
+                      disabled={feedbackMutation.isPending || !feedbackValue.trim()}
+                      className="flex-1 text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-1.5 rounded-lg transition-all disabled:opacity-50"
+                    >
+                      {feedbackMutation.isPending ? 'Saving...' : 'Save & Mark Completed'}
+                    </button>
+                    <button onClick={() => setFeedbackTargetId(null)} className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1.5 rounded hover:bg-white/5">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between pt-3 border-t border-white/[0.04]">
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium capitalize ${statusStyles[interview.stage_status]}`}>
+                    {interview.stage_status}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => { setReschedulingId(interview.stage_id); setRescheduleValue(''); }}
+                      className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1 rounded hover:bg-white/5 transition-all"
+                    >
+                      Reschedule
+                    </button>
+                    <button
+                      onClick={() => { setFeedbackTargetId(interview.stage_id); setFeedbackValue(interview.feedback || ''); }}
+                      className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1 rounded hover:bg-white/5 transition-all"
+                    >
+                      Add Feedback
+                    </button>
+                    <button
+                      onClick={() => cancelMutation.mutate(interview.stage_id)}
+                      disabled={cancelMutation.isPending}
+                      className="text-xs text-red-400/70 hover:text-red-400 px-2 py-1 rounded hover:bg-red-500/5 transition-all disabled:opacity-50"
+                      title="Cancel interview"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </motion.div>
           ))}
         </div>
       )}
 
+      {/* Completed */}
       {activeTab === 'completed' && (
         <div className="space-y-3">
+          {completedInterviews.length === 0 && (
+            <p className="text-sm text-zinc-500 text-center py-10">No completed or cancelled interviews yet.</p>
+          )}
           {completedInterviews.map((interview) => (
-            <motion.div key={interview.id} variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5 hover:border-white/[0.12] transition-all">
+            <motion.div key={interview.stage_id} variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5 hover:border-white/[0.12] transition-all">
               <div className="flex items-start gap-4">
                 <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shrink-0">
-                  <span className="text-xs font-bold text-white">{interview.avatar}</span>
+                  <span className="text-xs font-bold text-white">{initials(interview.candidate_name || '?')}</span>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between mb-1">
                     <div>
-                      <p className="text-sm font-semibold text-zinc-200">{interview.candidate}</p>
-                      <p className="text-xs text-zinc-500">{interview.role} · {interview.client} · {interview.round} · {interview.date}</p>
+                      <p className="text-sm font-semibold text-zinc-200">{interview.candidate_name || 'Unknown candidate'}</p>
+                      <p className="text-xs text-zinc-500">
+                        {interview.jr_title || 'Unknown role'}{jrClientMap[interview.jr_id] ? ` · ${jrClientMap[interview.jr_id]}` : ''} · {interview.round_name}
+                        {interview.scheduled_at ? ` · ${new Date(interview.scheduled_at).toLocaleDateString()}` : ''}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <StarRating rating={interview.rating} />
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium capitalize ${interview.status === 'passed' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`}>
-                        {interview.status}
-                      </span>
-                    </div>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium capitalize ${statusStyles[interview.stage_status]}`}>
+                      {interview.stage_status}
+                    </span>
                   </div>
-                  <div className="mt-3 p-3 rounded-lg bg-white/[0.02] border border-white/[0.04]">
-                    <div className="flex items-center gap-1.5 mb-1.5">
-                      <MessageSquare className="w-3 h-3 text-zinc-500" />
-                      <span className="text-[10px] text-zinc-500 font-medium">Feedback from {interview.interviewer}</span>
+                  {interview.feedback ? (
+                    <div className="mt-3 p-3 rounded-lg bg-white/[0.02] border border-white/[0.04]">
+                      <div className="flex items-center gap-1.5 mb-1.5">
+                        <MessageSquare className="w-3 h-3 text-zinc-500" />
+                        <span className="text-[10px] text-zinc-500 font-medium">Feedback</span>
+                      </div>
+                      <p className="text-xs text-zinc-400 leading-relaxed">{interview.feedback}</p>
                     </div>
-                    <p className="text-xs text-zinc-400 leading-relaxed">{interview.feedback}</p>
-                  </div>
+                  ) : (
+                    <p className="text-[10px] text-zinc-600 mt-2">No feedback recorded.</p>
+                  )}
                 </div>
               </div>
             </motion.div>
@@ -174,35 +415,39 @@ export default function InterviewTrackingPage() {
         </div>
       )}
 
+      {/* By Date (simplified calendar substitute) */}
       {activeTab === 'calendar' && (
-        <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl overflow-hidden">
-          <div className="grid grid-cols-6 border-b border-white/[0.06]">
-            <div className="p-3" />
-            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].map((day) => (
-              <div key={day} className="p-3 text-center border-l border-white/[0.06]">
-                <p className="text-xs font-medium text-zinc-400">{day}</p>
-              </div>
-            ))}
+        <motion.div variants={item} className="rounded-xl border border-white/[0.06] bg-white/[0.03] backdrop-blur-xl p-5">
+          <div className="flex items-center gap-2 mb-4 text-xs text-zinc-500">
+            <CalendarDays className="w-4 h-4" />
+            Grouped by scheduled date · full calendar grid not built yet
           </div>
-          <div>
-            {calendarSlots.map((slot) => (
-              <div key={slot.time} className="grid grid-cols-6 border-b border-white/[0.04] min-h-[48px]">
-                <div className="p-2 flex items-start">
-                  <span className="text-[10px] text-zinc-600">{slot.time}</span>
-                </div>
-                {['mon', 'tue', 'wed', 'thu', 'fri'].map((day) => {
-                  const event = (slot as any)[day];
-                  return (
-                    <div key={day} className="border-l border-white/[0.04] p-1">
-                      {event && (
-                        <div className="rounded-lg px-2 py-1.5 text-[10px] cursor-pointer hover:opacity-80 transition-opacity" style={{ backgroundColor: `${event.color}15`, borderLeft: `2px solid ${event.color}` }}>
-                          <p className="font-medium text-zinc-200">{event.candidate}</p>
-                          <p className="text-zinc-500">{event.round}</p>
-                        </div>
-                      )}
+          {upcomingSorted.filter((s) => s.scheduled_at).length === 0 && (
+            <p className="text-sm text-zinc-500 text-center py-10">No dated interviews to show.</p>
+          )}
+          <div className="space-y-4">
+            {Object.entries(
+              upcomingSorted
+                .filter((s) => s.scheduled_at)
+                .reduce((acc: Record<string, InterviewStage[]>, s) => {
+                  const day = new Date(s.scheduled_at!).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+                  acc[day] = acc[day] || [];
+                  acc[day].push(s);
+                  return acc;
+                }, {})
+            ).map(([day, items]) => (
+              <div key={day}>
+                <p className="text-xs font-semibold text-zinc-400 mb-2">{day}</p>
+                <div className="space-y-1.5">
+                  {items.map((s) => (
+                    <div key={s.stage_id} className="flex items-center gap-3 px-3 py-2 rounded-lg bg-white/[0.02] border border-white/[0.04] text-xs">
+                      <span className="text-zinc-500 w-16 shrink-0">{new Date(s.scheduled_at!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="text-zinc-200 font-medium">{s.candidate_name}</span>
+                      <ChevronRight className="w-3 h-3 text-zinc-600" />
+                      <span className="text-zinc-500">{s.round_name}</span>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
             ))}
           </div>
@@ -221,45 +466,73 @@ export default function InterviewTrackingPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs text-zinc-500 mb-1 block">Candidate</label>
-                  <select className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none">
-                    <option>Alex Johnson</option><option>Maria Garcia</option><option>James Wilson</option>
+                  <select
+                    value={scheduleForm.candidate_id}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, candidate_id: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">Select candidate</option>
+                    {candidates.map((c) => (
+                      <option key={c.candidate_id} value={c.candidate_id}>{c.full_name}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label className="text-xs text-zinc-500 mb-1 block">Job Requisition</label>
-                  <select className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none">
-                    <option>Frontend Lead - TechVista</option><option>Backend Engineer - Nexus</option>
+                  <select
+                    value={scheduleForm.jr_id}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, jr_id: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">Select JR</option>
+                    {jrs.map((jr) => (
+                      <option key={jr.jr_id} value={jr.jr_id}>{jr.jr_title}{jr.client_name ? ` - ${jr.client_name}` : ''}</option>
+                    ))}
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-zinc-500 mb-1 block">Round</label>
-                  <select className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none">
-                    <option>R1 - Screening</option><option>R2 - Technical</option><option>Final Round</option>
-                  </select>
+                  <label className="text-xs text-zinc-500 mb-1 block">Round Name</label>
+                  <input
+                    value={scheduleForm.round_name}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, round_name: e.target.value })}
+                    placeholder="e.g. Technical Round 1"
+                    className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 placeholder-zinc-600 focus:border-indigo-500 focus:outline-none"
+                  />
                 </div>
                 <div>
-                  <label className="text-xs text-zinc-500 mb-1 block">Date</label>
-                  <input type="date" className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none" />
-                </div>
-                <div>
-                  <label className="text-xs text-zinc-500 mb-1 block">Time</label>
-                  <input type="time" className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none" />
+                  <label className="text-xs text-zinc-500 mb-1 block">Date & Time</label>
+                  <input
+                    type="datetime-local"
+                    value={scheduleForm.scheduled_at}
+                    onChange={(e) => setScheduleForm({ ...scheduleForm, scheduled_at: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none [color-scheme:dark]"
+                  />
                 </div>
               </div>
               <div>
-                <label className="text-xs text-zinc-500 mb-1 block">Interviewer</label>
-                <select className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none">
-                  <option>John Smith</option><option>Sarah Mitchell</option><option>David Chen</option>
-                </select>
+                <label className="text-xs text-zinc-500 mb-1 block">Notes (optional)</label>
+                <textarea
+                  value={scheduleForm.feedback}
+                  onChange={(e) => setScheduleForm({ ...scheduleForm, feedback: e.target.value })}
+                  rows={2}
+                  className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none resize-none"
+                  placeholder="Optional notes..."
+                />
               </div>
-              <div>
-                <label className="text-xs text-zinc-500 mb-1 block">Notes</label>
-                <textarea rows={2} className="w-full px-3 py-2.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-200 focus:border-indigo-500 focus:outline-none resize-none" placeholder="Optional notes..." />
-              </div>
-              <button className="w-full py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-sm font-semibold hover:from-indigo-500 hover:to-purple-500 transition-all">
-                Schedule Interview
+              {scheduleError && (
+                <div className="flex items-center gap-1.5 text-xs text-red-400">
+                  <AlertCircle className="w-3.5 h-3.5" /> {scheduleError}
+                </div>
+              )}
+              <button
+                onClick={() => scheduleMutation.mutate()}
+                disabled={scheduleMutation.isPending}
+                className="w-full py-2.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-sm font-semibold hover:from-indigo-500 hover:to-purple-500 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {scheduleMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                {scheduleMutation.isPending ? 'Scheduling...' : 'Schedule Interview'}
               </button>
             </div>
           </motion.div>

@@ -21,20 +21,8 @@ interface AuthState {
   clearError: () => void;
 }
 
-/**
- * Authentication Store
- *
- * Current implementation uses mock credentials from src/mock/data/mockAuth.ts
- * for frontend development purposes.
- *
- * TODO: Replace the mock login logic below with a real API call:
- *   const response = await fetch('/api/auth/login', {
- *     method: 'POST',
- *     headers: { 'Content-Type': 'application/json' },
- *     body: JSON.stringify({ email, password }),
- *   });
- *   const data = await response.json();
- */
+const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
@@ -46,47 +34,41 @@ export const useAuthStore = create<AuthState>()(
 
       login: async (email: string, password: string) => {
         set({ isLoading: true, error: null });
-
-        // TODO: Replace with real API call — POST /api/auth/login
-        // Simulated network delay for development UX
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-
-        // Dynamic import keeps mock data out of production bundles
-        // when tree-shaking is enabled and this code path is replaced.
-        const { MOCK_USERS } = await import('../mock/data/mockAuth');
-        const mockEntry = MOCK_USERS[email.toLowerCase()];
-
-        if (!mockEntry || mockEntry.password !== password) {
-          set({ isLoading: false, error: 'Invalid email or password' });
-          return;
+        try {
+          const res = await fetch(`${BASE_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            set({ isLoading: false, error: data.message || 'Invalid email or password' });
+            return;
+          }
+          const { token, user: u } = data.data;
+          set({
+            user: {
+              id: String(u.user_id),
+              name: u.username,
+              email: u.email,
+              role: u.role,
+            },
+            token,
+            isAuthenticated: true,
+            isLoading: false,
+            error: null,
+          });
+        } catch {
+          set({ isLoading: false, error: 'Network error — is the backend running?' });
         }
-
-        set({
-          user: mockEntry.user,
-          token: mockEntry.token,
-          isAuthenticated: true,
-          isLoading: false,
-          error: null,
-        });
       },
 
       logout: () => {
-        set({
-          user: null,
-          token: null,
-          isAuthenticated: false,
-          isLoading: false,
-          error: null,
-        });
+        set({ user: null, token: null, isAuthenticated: false, isLoading: false, error: null });
       },
 
-      setUser: (user: User) => {
-        set({ user });
-      },
-
-      clearError: () => {
-        set({ error: null });
-      },
+      setUser: (user: User) => set({ user }),
+      clearError: () => set({ error: null }),
     }),
     {
       name: 'ita-auth-storage',
